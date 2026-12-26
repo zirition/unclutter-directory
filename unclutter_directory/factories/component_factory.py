@@ -57,7 +57,9 @@ class ComponentFactory:
         return FileCollector(include_hidden=config.include_hidden)
 
     @staticmethod
-    def create_confirmation_handler(config) -> ConfirmationHandler:
+    def create_confirmation_handler(
+        config: OrganizeConfig | DeleteUnpackedConfig,
+    ) -> ConfirmationHandler:
         """
         Create appropriate confirmation handler based on configuration.
         Works with both OrganizeConfig and DeleteUnpackedConfig.
@@ -71,12 +73,7 @@ class ComponentFactory:
         if config.execution_mode == ExecutionMode.DRY_RUN:
             return DryRunConfirmationHandler()
         elif config.execution_mode == ExecutionMode.AUTOMATIC:
-            # For delete-unpacked, use always_delete flag. For organize, non-delete always True (handler internal logic).
-            if isinstance(config, DeleteUnpackedConfig):
-                return AutomaticConfirmationHandler(always_confirm=config.always_delete)
-            else:  # OrganizeConfig
-                # Non-delete actions always proceed in automatic mode (handler internal logic handles this)
-                return AutomaticConfirmationHandler(always_confirm=True)
+            return AutomaticConfirmationHandler(always_confirm=config.always_delete)
         elif config.execution_mode == ExecutionMode.INTERACTIVE:
             return InteractiveConfirmationHandler()
         else:
