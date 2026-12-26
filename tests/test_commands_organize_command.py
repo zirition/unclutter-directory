@@ -5,7 +5,9 @@ from unittest.mock import Mock, call, patch
 from zipfile import ZipFile
 
 import pytest
+from click.testing import CliRunner
 
+from unclutter_directory.cli import cli
 from unclutter_directory.commands.organize_command import OrganizeCommand
 from unclutter_directory.config.organize_config import OrganizeConfig
 from unclutter_directory.factories.component_factory import ComponentFactory
@@ -307,6 +309,38 @@ def test_execute_generic_exception(mock_setup_logging, mock_logger, mock_config)
     mock_logger.error.assert_called_once_with(
         f"Unexpected error during organize operation: {test_exception}"
     )
+
+
+def test_organize_never_delete_preserves_files_and_still_moves_archives(tmp_path):
+    log_file = tmp_path / "example.log"
+    log_file.write_text("keep this log")
+    unpacked_dir = tmp_path / "example"
+    unpacked_dir.mkdir()
+    (unpacked_dir / "file.txt").write_text("keep this copy")
+    archive_path = tmp_path / "example.zip"
+    with ZipFile(archive_path, "w") as archive:
+        archive.write(unpacked_dir / "file.txt", "file.txt")
+
+    rules_file = tmp_path / "rules.yaml"
+    rules_file.write_text(
+        textwrap.dedent("""\
+            - conditions: {end: .log}
+              action: {type: delete}
+            - conditions: {end: .zip}
+              action: {type: move, target: archives}
+              delete_unpacked_on_match: true
+            """)
+    )
+
+    result = CliRunner().invoke(
+        cli, ["organize", str(tmp_path), str(rules_file), "--never-delete"]
+    )
+
+    assert result.exit_code == 0, result.output
+    assert log_file.read_text() == "keep this log"
+    assert (unpacked_dir / "file.txt").read_text() == "keep this copy"
+    assert (tmp_path / "archives" / "example.zip").is_file()
+    assert not archive_path.exists()
 
 
 def test_organize_with_delete_unpacked_always_delete(temp_path, caplog):
