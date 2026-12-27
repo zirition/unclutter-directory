@@ -11,6 +11,7 @@ class RulesFileValidator:
 
     def validate(self, config: OrganizeConfig) -> list[str]:
         """Validate the configured rules file and return any errors."""
+        config.validated_rules = None
         errors = []
 
         if not config.rules_file:
@@ -57,6 +58,8 @@ class RulesFileValidator:
             validation_errors = validate_rules_file(rules)
             if validation_errors:
                 errors.extend(validation_errors)
+            else:
+                config.validated_rules = rules
 
         except MemoryError:
             errors.append("Rules file too large to load into memory")

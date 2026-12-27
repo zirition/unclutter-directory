@@ -17,6 +17,13 @@ VALID_CONDITIONS = {
     "older",
     "newer",
 }
+BOOLEAN_FIELDS = (
+    "case_sensitive",
+    "check_archive",
+    "is_directory",
+    "delete_unpacked_on_match",
+)
+RULE_FIELDS = {"name", "description", "conditions", "action", *BOOLEAN_FIELDS}
 VALID_ACTIONS = {"move", "delete", "compress"}
 
 
@@ -100,6 +107,9 @@ def _validate_action(rule_num: int, action: dict[str, Any], rule: dict) -> list[
     """Validate an action dictionary from a rule."""
     errors = []
     rule_id = _get_rule_identifier(rule_num, rule)
+    for key in action:
+        if key not in {"type", "target"}:
+            errors.append(f"Rule {rule_id}: Unknown action field {key!r}")
     action_type = action.get("type")
 
     if not action_type:
@@ -146,6 +156,10 @@ def validate_rules_file(rules: list) -> list[str]:
                 f"Rule {rule_id}: Must be a dictionary, got {type(rule).__name__}"
             )
             continue
+
+        for key in rule:
+            if key not in RULE_FIELDS:
+                errors.append(f"Rule {rule_id}: Unknown rule field {key!r}")
 
         name = rule.get("name")
         if name is not None:
@@ -209,12 +223,7 @@ def validate_rules_file(rules: list) -> list[str]:
         else:
             errors.extend(_validate_action(rule_num, action, rule))
 
-        for field in (
-            "case_sensitive",
-            "check_archive",
-            "is_directory",
-            "delete_unpacked_on_match",
-        ):
+        for field in BOOLEAN_FIELDS:
             value = rule.get(field)
             if value is not None and not isinstance(value, bool):
                 errors.append(

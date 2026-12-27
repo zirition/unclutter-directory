@@ -5,7 +5,7 @@ from pathlib import Path
 
 from ..commons import get_logger
 from ..comparison import ArchiveDirectoryComparator
-from ..config.organize_config import OrganizeConfig
+from ..config.organize_config import OrganizeConfig, rules_parent_identities
 from .confirmation import ConfirmationHandler
 
 logger = get_logger()
@@ -39,6 +39,15 @@ class UnpackedDirectoryCleaner:
                 f"Expected path exists but is not a directory: {expected_dir_path}"
             )
             return
+
+        rules_path = self.config.rules_file_path
+        if rules_path is not None:
+            info = expected_dir_path.stat()
+            if (info.st_dev, info.st_ino) in rules_parent_identities(rules_path):
+                logger.info(
+                    f"Skipping deletion of {expected_dir_path}: contains active rules"
+                )
+                return
 
         logger.info(
             f"Comparing archive {final_archive_path} with directory {expected_dir_path}"
@@ -76,6 +85,10 @@ class UnpackedDirectoryCleaner:
             cache_key=cache_key,
             action_type="delete",
         ):
+            if not self.comparator.recheck_before_deletion(
+                final_archive_path, expected_dir_path
+            ):
+                return
             logger.info(f"Proceeding with deletion of {expected_dir_path}")
             shutil.rmtree(expected_dir_path)
             logger.info(f"✅ Deleted duplicate directory: {expected_dir_path}")
