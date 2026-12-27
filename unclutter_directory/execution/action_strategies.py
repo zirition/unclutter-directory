@@ -306,6 +306,12 @@ class CompressStrategy(ActionStrategy):
 
         try:
             target_dir = self._get_target_directory(target, parent_path)
+            if self._target_is_inside_source(file_path, target_dir):
+                self._logger.error(
+                    "Refusing to compress a directory into itself or one of its descendants: "
+                    f"{file_path} -> {target_dir}"
+                )
+                return None
             target_dir.mkdir(parents=True, exist_ok=True)
 
             # Generate ZIP filename
@@ -332,6 +338,32 @@ class CompressStrategy(ActionStrategy):
         except Exception as e:
             self._logger.error(f"❌ Error compressing {file_path}: {e}", exc_info=True)
             raise
+
+    @staticmethod
+    def _target_is_inside_source(source_path: Path, target_dir: Path) -> bool:
+        """Return whether a directory compression target is inside its source tree."""
+        if not source_path.is_dir():
+            return False
+
+        source_resolved = source_path.resolve()
+        target_resolved = target_dir.resolve()
+        if target_resolved.is_relative_to(source_resolved):
+            return True
+
+        # On case-insensitive filesystems, resolve() can retain the spelling
+        # supplied by the caller. Compare existing ancestors by inode as well.
+        current = target_resolved
+        while True:
+            try:
+                if current.samefile(source_resolved):
+                    return True
+            except FileNotFoundError:
+                pass
+            if current == current.parent:
+                break
+            current = current.parent
+
+        return False
 
     def _create_zip_archive(self, source_path: Path, target_path: Path) -> None:
         """Create ZIP archive from source path.

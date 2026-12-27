@@ -3,7 +3,7 @@ import shutil
 import tempfile
 import zipfile
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import pytest
 
@@ -438,3 +438,71 @@ def test_compress_directory_with_empty_subdirectory(temp_dir_setup):
 
     with zipfile.ZipFile(temp_dir / "output" / "dir.zip") as z:
         assert "dir/empty/" in z.namelist()
+
+
+@pytest.mark.parametrize("target_kind", ["same", "child", "symlink"])
+def test_compress_directory_rejects_target_inside_source(temp_dir_setup, target_kind):
+    """Do not create an archive inside the directory being compressed."""
+    temp_dir, _ = temp_dir_setup
+    source_dir = temp_dir / "source"
+    source_dir.mkdir()
+    (source_dir / "data.txt").write_text("content")
+
+    if target_kind == "same":
+        target = source_dir
+    elif target_kind == "child":
+        target = source_dir / "output"
+    else:
+        target = temp_dir / "source-alias"
+        target.symlink_to(source_dir, target_is_directory=True)
+
+    with patch(
+        "unclutter_directory.execution.action_strategies.CompressStrategy._create_zip_archive"
+    ) as create_archive:
+        result = ActionExecutor(
+            {"type": "compress", "target": str(target)}
+        ).execute_action(
+            source_dir,
+            temp_dir,
+            {"delete_unpacked_on_match": False},
+            Mock(spec=OrganizeConfig),
+        )
+
+    assert result is None
+    create_archive.assert_not_called()
+    assert source_dir.is_dir()
+    assert (source_dir / "data.txt").read_text() == "content"
+    assert not list(source_dir.glob("*.zip"))
+    if target_kind == "child":
+        assert not target.exists()
+
+
+def test_compress_directory_rejects_case_variant_target_on_case_insensitive_fs(
+    temp_dir_setup,
+):
+    """Reject a differently cased source path when the filesystem aliases it."""
+    temp_dir, _ = temp_dir_setup
+    source_dir = temp_dir / "source"
+    source_dir.mkdir()
+    (source_dir / "data.txt").write_text("content")
+    case_variant = temp_dir / "SOURCE"
+    if not case_variant.exists() or not case_variant.samefile(source_dir):
+        pytest.skip("test filesystem is case-sensitive")
+
+    target = case_variant / "output"
+    with patch(
+        "unclutter_directory.execution.action_strategies.CompressStrategy._create_zip_archive"
+    ) as create_archive:
+        result = ActionExecutor(
+            {"type": "compress", "target": str(target)}
+        ).execute_action(
+            source_dir,
+            temp_dir,
+            {"delete_unpacked_on_match": False},
+            Mock(spec=OrganizeConfig),
+        )
+
+    assert result is None
+    create_archive.assert_not_called()
+    assert source_dir.is_dir()
+    assert not target.exists()

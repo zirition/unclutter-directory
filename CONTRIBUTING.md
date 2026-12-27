@@ -46,11 +46,11 @@ This project uses **setuptools-scm** for automatic versioning based on Git tags.
 ### Current Version Format
 - Version is dynamically generated from the last git tag
 - Format: `{tag}.{dev}{commits}+{hash}` (e.g., `1.0.1.dev3+g1234567`)
-- When repo has no commits since tag: just the tag (e.g., `1.0.1`)
+- When repo has no commits since tag: the normalized version (e.g., `1.0.1`)
 
 ### Git Tags
-- Tags should follow semantic versioning: `x.y.z` (e.g., `1.0.0`, `1.1.2`)
-- Tags without 'v' prefix (aligns with current tags: `0.9.0`, `0.9.1`, etc.)
+- Tags should follow semantic versioning with a `v` prefix (e.g., `v1.0.0`, `v1.1.2`)
+- The release workflow validates tags such as `v0.9.0` and `v1.0.0`
 
 ### Release Process
 
@@ -58,9 +58,9 @@ This project uses **setuptools-scm** for automatic versioning based on Git tags.
 To create a new release:
 
 1. **Manual Release**:
-   - Go to GitHub Actions → "Create Release" workflow
-   - Click "Run workflow"
-   - Fill in the tag name (e.g., `1.0.0`), title, and description
+   - Go to GitHub Actions → "Create Release" workflow on the current default branch
+   - Click "Run workflow" after selecting that branch
+   - Fill in the tag name (e.g., `v1.0.0`), title, and description
    - Optionally mark as pre-release
 
 2. **Automated Publishing**:

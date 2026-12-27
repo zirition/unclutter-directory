@@ -1,4 +1,6 @@
 import bz2
+import hashlib
+import io
 import lzma
 import struct
 import tarfile
@@ -16,10 +18,76 @@ from unclutter_directory.entities.file import File
 logger = get_logger()
 
 
+def _sha256_stream(stream) -> bytes:
+    digest = hashlib.sha256()
+    while chunk := stream.read(1024 * 1024):
+        digest.update(chunk)
+    return digest.digest()
+
+
+_Py7zIO = getattr(py7zr, "Py7zIO", object)
+_WriterFactory = getattr(py7zr, "WriterFactory", object)
+
+
+class _DigestWriter(_Py7zIO):
+    def __init__(self) -> None:
+        self._digest = hashlib.sha256()
+        self._size = 0
+        self._position = 0
+
+    def write(self, data: bytes | bytearray) -> int:
+        if self._position != self._size:
+            raise OSError("7z writer requested a non-sequential write")
+        self._digest.update(data)
+        self._size += len(data)
+        self._position = self._size
+        return len(data)
+
+    def read(self, size: int | None = None) -> bytes:
+        return b""
+
+    def seek(self, offset: int, whence: int = io.SEEK_SET) -> int:
+        if whence == io.SEEK_SET and offset == 0:
+            self._position = 0
+            return 0
+        if whence == io.SEEK_SET and offset == self._size:
+            self._position = offset
+            return self._position
+        if whence == io.SEEK_CUR and offset == 0:
+            return self._position
+        raise OSError("7z writer does not support random access")
+
+    def flush(self) -> None:
+        return None
+
+    def size(self) -> int:
+        return self._size
+
+    def digest(self) -> bytes:
+        return self._digest.digest()
+
+
+class _DigestWriterFactory(_WriterFactory):
+    def __init__(self) -> None:
+        self.writers: dict[str, _DigestWriter] = {}
+        self.duplicates = False
+
+    def create(self, filename: str) -> _DigestWriter:
+        if filename in self.writers:
+            self.duplicates = True
+        writer = _DigestWriter()
+        self.writers[filename] = writer
+        return writer
+
+
 class CompressedArchive(ABC):
     @abstractmethod
     def get_files(self, file: File) -> list[File]:
         pass
+
+    def get_file_digests(self, file: File) -> dict[str, bytes] | None:
+        """Return SHA-256 digests keyed by raw archive member name."""
+        return None
 
 
 class ZipArchive(CompressedArchive):
@@ -60,6 +128,24 @@ class ZipArchive(CompressedArchive):
             logger.error(f"❌ Error reading zip file: {archive_path}")
             return []
 
+    def get_file_digests(self, file: File) -> dict[str, bytes] | None:
+        try:
+            archive_path = file.path / file.name
+            try:
+                archive = zipfile.ZipFile(archive_path, metadata_encoding="utf-8")
+            except (TypeError, UnicodeDecodeError):
+                archive = zipfile.ZipFile(archive_path)
+            with archive:
+                digests = {}
+                for info in archive.infolist():
+                    if info.is_dir():
+                        continue
+                    with archive.open(info) as stream:
+                        digests[info.filename] = _sha256_stream(stream)
+                return digests
+        except (OSError, zipfile.BadZipFile, RuntimeError, ValueError):
+            return None
+
 
 class RarArchive(CompressedArchive):
     def __init__(self):
@@ -81,6 +167,19 @@ class RarArchive(CompressedArchive):
         except rarfile.Error:
             logger.error(f"❌ Error reading rar file: {archive_path}")
             return []
+
+    def get_file_digests(self, file: File) -> dict[str, bytes] | None:
+        try:
+            with RarFile(file.path / file.name) as archive:
+                digests = {}
+                for info in archive.infolist():
+                    if info.isdir():
+                        continue
+                    with archive.open(info) as stream:
+                        digests[info.filename] = _sha256_stream(stream)
+                return digests
+        except (OSError, rarfile.Error):
+            return None
 
 
 class SevenZipArchive(CompressedArchive):
@@ -121,6 +220,42 @@ class SevenZipArchive(CompressedArchive):
             logger.error(f"❌ Unexpected error reading 7z file {archive_path}: {e}")
             return []
 
+    def get_file_digests(self, file: File) -> dict[str, bytes] | None:
+        if not hasattr(py7zr, "Py7zIO") or not hasattr(py7zr, "WriterFactory"):
+            return None
+        try:
+            with py7zr.SevenZipFile(file.path / file.name, mode="r") as archive:
+                names = archive.getnames()
+                file_names = []
+                archive_files = list(getattr(archive, "files", []))
+                archive_file_map = {entry.filename: entry for entry in archive_files}
+                if set(archive_file_map) != set(names):
+                    return None
+                for name in names:
+                    info = archive.getinfo(name)
+                    entry = archive_file_map[name]
+                    if any(
+                        getattr(entry, attribute, False)
+                        for attribute in ("is_symlink", "is_junction", "is_socket")
+                    ):
+                        return None
+                    if not info.is_directory:
+                        file_names.append(name)
+                factory = _DigestWriterFactory()
+                archive.extractall(factory=factory)
+                if factory.duplicates or set(factory.writers) != set(file_names):
+                    return None
+                for name in file_names:
+                    expected_size = getattr(archive.getinfo(name), "uncompressed", None)
+                    if (
+                        expected_size is not None
+                        and factory.writers[name].size() != expected_size
+                    ):
+                        return None
+                return {name: factory.writers[name].digest() for name in file_names}
+        except (OSError, KeyError, AttributeError, py7zr.Bad7zFile):
+            return None
+
     @staticmethod
     def _get_fileinfo_timestamp(file_info):
         for attr in ("lastwritetime", "mtime", "modified", "date_time"):
@@ -149,6 +284,20 @@ class GzipArchive(CompressedArchive):
         except OSError as e:
             logger.error(f"❌ Error reading gzip file {archive_path}: {e}")
             return []
+
+    def get_file_digests(self, file: File) -> dict[str, bytes] | None:
+        try:
+            import gzip
+
+            archive_path = file.path / file.name
+            with archive_path.open("rb") as header:
+                if header.read(2) != b"\x1f\x8b":
+                    return None
+            with gzip.open(archive_path, "rb") as stream:
+                digest = _sha256_stream(stream)
+            return {self._default_name(archive_path): digest}
+        except OSError:
+            return None
 
     @staticmethod
     def _default_name(archive_path: Path) -> str:
@@ -227,6 +376,14 @@ class Bzip2Archive(CompressedArchive):
             logger.error(f"❌ Error reading bzip2 file {archive_path}: {e}")
             return []
 
+    def get_file_digests(self, file: File) -> dict[str, bytes] | None:
+        try:
+            with bz2.open(file.path / file.name, "rb") as stream:
+                digest = _sha256_stream(stream)
+            return {self._default_name(file.path / file.name): digest}
+        except OSError:
+            return None
+
     @staticmethod
     def _default_name(archive_path: Path) -> str:
         name = archive_path.name
@@ -264,6 +421,14 @@ class XzArchive(CompressedArchive):
             logger.error(f"❌ Error reading xz file {archive_path}: {e}")
             return []
 
+    def get_file_digests(self, file: File) -> dict[str, bytes] | None:
+        try:
+            with lzma.open(file.path / file.name, "rb") as stream:
+                digest = _sha256_stream(stream)
+            return {self._default_name(file.path / file.name): digest}
+        except OSError:
+            return None
+
     @staticmethod
     def _default_name(archive_path: Path) -> str:
         name = archive_path.name
@@ -284,6 +449,25 @@ class XzArchive(CompressedArchive):
                 return size
         except OSError:
             return 0
+
+
+def _read_tar_digests(file: File, mode: str) -> dict[str, bytes] | None:
+    try:
+        with tarfile.open(file.path / file.name, mode=mode) as archive:
+            digests = {}
+            for member in archive.getmembers():
+                if member.isdir():
+                    continue
+                if not member.isfile():
+                    return None
+                stream = archive.extractfile(member)
+                if stream is None:
+                    return None
+                with stream:
+                    digests[member.name] = _sha256_stream(stream)
+            return digests
+    except (OSError, tarfile.TarError):
+        return None
 
 
 class TarGzArchive(CompressedArchive):
@@ -312,6 +496,9 @@ class TarGzArchive(CompressedArchive):
             logger.error(f"❌ Error reading tar.gz file {archive_path}: {e}")
             return []
 
+    def get_file_digests(self, file: File) -> dict[str, bytes] | None:
+        return _read_tar_digests(file, "r:gz")
+
 
 class TarBz2Archive(CompressedArchive):
     def __init__(self):
@@ -339,6 +526,9 @@ class TarBz2Archive(CompressedArchive):
             logger.error(f"❌ Error reading tar.bz2 file {archive_path}: {e}")
             return []
 
+    def get_file_digests(self, file: File) -> dict[str, bytes] | None:
+        return _read_tar_digests(file, "r:bz2")
+
 
 class TarXzArchive(CompressedArchive):
     def __init__(self):
@@ -365,6 +555,9 @@ class TarXzArchive(CompressedArchive):
         except (tarfile.TarError, OSError) as e:
             logger.error(f"❌ Error reading tar.xz file {archive_path}: {e}")
             return []
+
+    def get_file_digests(self, file: File) -> dict[str, bytes] | None:
+        return _read_tar_digests(file, "r:xz")
 
 
 # Chain of Responsibility Pattern Implementation

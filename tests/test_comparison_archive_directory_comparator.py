@@ -133,6 +133,69 @@ def test_unsupported_archive_format(comparator_and_root):
     assert "Unsupported archive format" in result.differences[0]
 
 
+def test_same_size_content_mismatch_is_not_identical(comparator_and_root):
+    comparator, root = comparator_and_root
+    directory = root / "same-size"
+    directory.mkdir()
+    (directory / "item.txt").write_text("abcd")
+    archive_path = root / "same-size.zip"
+    with zipfile.ZipFile(archive_path, "w") as archive:
+        archive.writestr("item.txt", "wxyz")
+
+    result = comparator.compare_archive_and_directory(archive_path, directory)
+
+    assert not result.identical
+    assert any("Content mismatch" in difference for difference in result.differences)
+
+
+def test_hidden_entries_are_not_safe_to_delete(comparator_and_root):
+    comparator, root = comparator_and_root
+    directory = root / "hidden"
+    directory.mkdir()
+    (directory / "visible.txt").write_text("content")
+    (directory / ".keep").write_text("unique")
+    archive_path = root / "hidden.zip"
+    with zipfile.ZipFile(archive_path, "w") as archive:
+        archive.writestr("visible.txt", "content")
+
+    result = comparator.compare_archive_and_directory(archive_path, directory)
+
+    assert not result.identical
+    assert any("Hidden entry" in difference for difference in result.differences)
+
+
+def test_unique_empty_directory_is_not_safe_to_delete(comparator_and_root):
+    comparator, root = comparator_and_root
+    directory = root / "empty"
+    directory.mkdir()
+    (directory / "item.txt").write_text("content")
+    (directory / "unlisted").mkdir()
+    archive_path = root / "empty.zip"
+    with zipfile.ZipFile(archive_path, "w") as archive:
+        archive.writestr("item.txt", "content")
+
+    result = comparator.compare_archive_and_directory(archive_path, directory)
+
+    assert not result.identical
+    assert any(
+        "Extra in directory: unlisted/" in difference
+        for difference in result.differences
+    )
+
+
+def test_corrupt_archive_is_not_safe_to_delete(comparator_and_root):
+    comparator, root = comparator_and_root
+    directory = root / "corrupt"
+    directory.mkdir()
+    archive_path = root / "corrupt.zip"
+    archive_path.write_bytes(b"not a zip")
+
+    result = comparator.compare_archive_and_directory(archive_path, directory)
+
+    assert not result.identical
+    assert "Archive contents could not be verified" in result.differences
+
+
 def test_compare_summary(comparator_and_root):
     """Test comparison summary generation."""
     comparator, root = comparator_and_root

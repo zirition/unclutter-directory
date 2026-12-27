@@ -59,13 +59,30 @@ def test_directory_analyzer_with_subdirectories(temp_dir):
             assert file.size == 0
 
 
-def test_zip_with_subdirectories_real_file():
+def _tracked_structure(root: Path) -> Path:
+    test_dir = root / "test_structure"
+    (test_dir / "subdir1").mkdir(parents=True)
+    (test_dir / "subdir2").mkdir()
+    fixture_dir = Path("tests/data/test_structure")
+    for relative_path in (
+        "file1.txt",
+        "file2.txt",
+        "file3.txt",
+        "subdir1/file2.txt",
+        "subdir2/file3.txt",
+    ):
+        destination = test_dir / relative_path
+        destination.write_bytes((fixture_dir / relative_path).read_bytes())
+    return test_dir
+
+
+def test_zip_with_subdirectories_real_file(temp_dir):
     """Test ZIP archive with subdirectories using real file."""
     data_dir = Path("tests/data/archives")
     zip_path = data_dir / "test_with_subdirs.zip"
 
     # Create corresponding directory structure
-    test_dir = Path("tests/data/test_structure")
+    test_dir = _tracked_structure(temp_dir)
 
     # Compare structures
     comparator = ArchiveDirectoryComparator()
@@ -75,13 +92,13 @@ def test_zip_with_subdirectories_real_file():
     assert len(result.differences) == 0
 
 
-def test_7z_with_subdirectories_real_file():
+def test_7z_with_subdirectories_real_file(temp_dir):
     """Test 7Z archive with subdirectories using real file."""
     data_dir = Path("tests/data/archives")
     archive_path = data_dir / "test_with_subdirs.7z"
 
     # Create corresponding directory structure
-    test_dir = Path("tests/data/test_structure")
+    test_dir = _tracked_structure(temp_dir)
 
     # Compare structures
     comparator = ArchiveDirectoryComparator()
@@ -91,7 +108,7 @@ def test_7z_with_subdirectories_real_file():
     assert len(result.differences) == 0
 
 
-def test_rar_with_subdirectories_real_file():
+def test_rar_with_subdirectories_real_file(temp_dir):
     """Test RAR archive with subdirectories using real file."""
     try:
         import rarfile  # noqa: F401
@@ -102,7 +119,7 @@ def test_rar_with_subdirectories_real_file():
     archive_path = data_dir / "test_with_subdirs.rar"
 
     # Create corresponding directory structure
-    test_dir = Path("tests/data/test_structure")
+    test_dir = _tracked_structure(temp_dir)
 
     # Compare structures
     comparator = ArchiveDirectoryComparator()

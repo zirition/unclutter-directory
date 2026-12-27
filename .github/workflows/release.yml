@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       tag_name:
-        description: 'Tag name (e.g., 1.0.0)'
+        description: 'Tag name (e.g., v1.0.0)'
         required: true
         type: string
       release_title:
@@ -21,13 +21,12 @@ on:
         default: false
         type: boolean
 
-permissions:
-  contents: write
-  pull-requests: write
-
 jobs:
   create-release:
     runs-on: ubuntu-latest
+    permissions:
+      actions: write
+      contents: write
 
     steps:
     - name: Checkout code
@@ -36,28 +35,39 @@ jobs:
         fetch-depth: 0
 
     - name: Create tag and release
+      env:
+        TAG_NAME: ${{ inputs.tag_name }}
+        RELEASE_TITLE: ${{ inputs.release_title }}
+        RELEASE_BODY: ${{ inputs.release_body }}
+        PRERELEASE: ${{ inputs.prerelease }}
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       run: |
+        set -euo pipefail
+
+        if [[ ! "$TAG_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+ ]]; then
+          echo "tag_name must start with a semantic version such as v1.0.0" >&2
+          exit 1
+        fi
+
+        git check-ref-format "refs/tags/$TAG_NAME"
         git config --global user.name 'github-actions[bot]'
         git config --global user.email 'github-actions[bot]@users.noreply.github.com'
 
         # Create tag
-        git tag ${{ inputs.tag_name }}
+        git tag "$TAG_NAME"
 
         # Push tag
-        git push origin ${{ inputs.tag_name }}
+        git push origin "refs/tags/$TAG_NAME"
 
         # Create release
-        gh release create ${{ inputs.tag_name }} \
-          --title "${{ inputs.release_title }}" \
-          --notes "${{ inputs.release_body }}" \
-          ${{ inputs.prerelease && '--prerelease' || '' }} \
-          --latest=false
-      env:
-        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        release_args=("$TAG_NAME" --title "$RELEASE_TITLE" --notes "$RELEASE_BODY" --latest=false)
+        if [[ "$PRERELEASE" == "true" ]]; then
+          release_args+=(--prerelease)
+        fi
+        gh release create "${release_args[@]}"
 
-  trigger-publish:
-    runs-on: ubuntu-latest
-    needs: create-release
-    steps:
-    - name: Wait for package build
-      run: echo "Package will be published by python-publish workflow on tag push"
+        # GITHUB_TOKEN pushes do not trigger push workflows. Dispatch the
+        # package workflow explicitly and build from the tag we just created.
+        # The workflow must exist on the selected default branch before dispatch.
+        gh workflow run python-publish.yml \
+          --ref "$TAG_NAME"

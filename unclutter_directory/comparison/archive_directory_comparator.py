@@ -2,8 +2,11 @@
 Archive Directory Comparator - Compares compressed files with their corresponding directories.
 """
 
+import hashlib
 import os
+import stat
 import unicodedata
+from collections import Counter
 from pathlib import Path
 
 from ..commons import get_logger
@@ -65,6 +68,67 @@ class ArchiveDirectoryComparator:
             Normalized text using NFC (Canonical Decomposition, followed by Canonical Composition)
         """
         return unicodedata.normalize("NFC", text)
+
+    def _get_verified_directory_files(self, directory_path: Path) -> list[File]:
+        """Build a complete, local inventory or fail closed on ambiguous entries."""
+
+        def raise_walk_error(error: OSError) -> None:
+            raise error
+
+        root_stat = directory_path.lstat()
+        if stat.S_ISLNK(root_stat.st_mode) or not stat.S_ISDIR(root_stat.st_mode):
+            raise OSError(f"Path is not a real directory: {directory_path}")
+
+        inventory = []
+        for root, directories, filenames in os.walk(
+            directory_path, onerror=raise_walk_error, followlinks=False
+        ):
+            root_path = Path(root)
+            current_stat = root_path.lstat()
+            if stat.S_ISLNK(current_stat.st_mode) or not stat.S_ISDIR(
+                current_stat.st_mode
+            ):
+                raise OSError(f"Path is not a real directory: {root_path}")
+
+            relative_root = root_path.relative_to(directory_path)
+            if relative_root != Path("."):
+                inventory.append(
+                    File(
+                        path=root_path.parent,
+                        name=relative_root.as_posix() + "/",
+                        date=current_stat.st_mtime,
+                        size=0,
+                    )
+                )
+
+            directory_names = set(directories)
+            for entry_name in directories + filenames:
+                entry_path = root_path / entry_name
+                entry_stat = entry_path.lstat()
+                mode = entry_stat.st_mode
+                if stat.S_ISLNK(mode):
+                    raise OSError(f"Directory contains a symlink: {entry_path}")
+                if entry_name in directory_names and not stat.S_ISDIR(mode):
+                    raise OSError(f"Directory entry is not a directory: {entry_path}")
+                if entry_name not in directory_names and not stat.S_ISREG(mode):
+                    raise OSError(f"File entry is not a regular file: {entry_path}")
+
+                if entry_name not in directory_names:
+                    relative_path = entry_path.relative_to(directory_path)
+                    inventory.append(
+                        File(
+                            path=root_path,
+                            name=relative_path.as_posix(),
+                            date=entry_stat.st_mtime,
+                            size=entry_stat.st_size,
+                        )
+                    )
+
+        return inventory
+
+    @staticmethod
+    def _is_hidden_name(name: str) -> bool:
+        return any(part.startswith(".") for part in name.rstrip("/").split("/"))
 
     def find_potential_duplicates(self, target_dir: Path) -> list[tuple[Path, Path]]:
         """
@@ -161,34 +225,118 @@ class ArchiveDirectoryComparator:
 
             # Get files from archive and directory
             archive_files = archive_manager.get_files(File.from_path(archive_path))
-            directory_files = self.directory_analyzer.get_files(directory_path)
+            try:
+                all_directory_files = self._get_verified_directory_files(directory_path)
+            except (OSError, ValueError) as error:
+                return ComparisonResult(
+                    archive_path,
+                    directory_path,
+                    False,
+                    archive_files,
+                    [],
+                    [f"Directory contents could not be verified: {error}"],
+                )
+            directory_files = [
+                file
+                for file in all_directory_files
+                if self.include_hidden or not self._is_hidden_name(file.name)
+            ]
+
+            # An unreadable archive is represented as an empty list by archive
+            # readers.  Never treat that ambiguous result as safe to delete.
+            if not archive_files:
+                return ComparisonResult(
+                    archive_path,
+                    directory_path,
+                    False,
+                    [],
+                    directory_files,
+                    ["Archive contents could not be verified"],
+                )
 
             # Extract and normalize the expected directory name from the archive filename
             expected_dir_name = self._get_expected_dir_name(archive_path)
 
             # Process archive files to normalize paths and strip directory prefix
             processed_archive_files = []
+            raw_member_names = {}
             for file in archive_files:
                 processed_file = self._strip_directory_prefix(file, expected_dir_name)
                 if processed_file is not None:  # Filter out root directory entries
+                    raw_member_names.setdefault(
+                        self._normalize_unicode(processed_file.name), []
+                    ).append(file.name)
                     processed_archive_files.append(processed_file)
 
-            # Check if the archive originally contained subdirectory entries
-            original_archive_has_directories = any(
-                f.name.endswith("/") and not f.name == (expected_dir_name + "/")
-                for f in archive_files
-            )
-
-            # If archive doesn't have subdirectories, filter them out from directory files
-            if not original_archive_has_directories:
-                directory_files = [
-                    f for f in directory_files if not f.name.endswith("/")
-                ]
+            # Include explicit archive directories and all parent directories implied
+            # by regular members. This makes an unlisted local empty directory visible
+            # as an extra entry instead of silently accepting it.
+            archive_directory_names = {
+                self._normalize_unicode(file.name)
+                for file in processed_archive_files
+                if file.name.endswith("/")
+            }
+            implied_directories = {}
+            for file in processed_archive_files:
+                if file.name.endswith("/"):
+                    continue
+                parts = file.name.split("/")[:-1]
+                for end in range(1, len(parts) + 1):
+                    name = "/".join(parts[:end]) + "/"
+                    normalized_name = self._normalize_unicode(name)
+                    if normalized_name not in archive_directory_names:
+                        implied_directories[normalized_name] = name
+            for normalized_name, name in implied_directories.items():
+                processed_archive_files.append(
+                    File(
+                        path=archive_path.parent,
+                        name=name,
+                        date=0,
+                        size=0,
+                    )
+                )
+                archive_directory_names.add(normalized_name)
 
             # Compare structures
             differences = self._compare_file_structures(
                 processed_archive_files, directory_files
             )
+            differences.extend(
+                self._find_normalized_collisions(processed_archive_files, "archive")
+            )
+            differences.extend(
+                self._find_normalized_collisions(directory_files, "directory")
+            )
+
+            if not differences:
+                differences.extend(
+                    self._compare_file_contents(
+                        archive_manager,
+                        File.from_path(archive_path),
+                        processed_archive_files,
+                        {
+                            self._normalize_unicode(file.name): directory_path
+                            / file.name
+                            for file in directory_files
+                            if not file.name.endswith("/")
+                        },
+                        raw_member_names,
+                    )
+                )
+
+            # Hidden entries are intentionally omitted from the normal listing
+            # unless requested, but they must never be silently deleted.
+            visible_archive_paths = {
+                self._normalize_unicode(file.name.rstrip("/"))
+                for file in processed_archive_files
+            }
+            for local_file in all_directory_files:
+                if self._is_hidden_name(local_file.name):
+                    hidden_name = self._normalize_unicode(local_file.name.rstrip("/"))
+                    if hidden_name not in visible_archive_paths:
+                        differences.append(
+                            f"Hidden entry not in archive: {hidden_name}"
+                        )
 
             # Structures are identical if there are no differences
             identical = len(differences) == 0
@@ -307,6 +455,66 @@ class ArchiveDirectoryComparator:
                 )
 
         return differences
+
+    def _compare_file_contents(
+        self,
+        archive_manager,
+        archive_file: File,
+        archive_files: list[File],
+        directory_inventory: dict[str, Path],
+        raw_member_names: dict[str, list[str]],
+    ) -> list[str]:
+        differences = []
+        archive_digests = archive_manager.get_file_digests(archive_file)
+        if archive_digests is None:
+            return ["Archive file contents could not be verified"]
+        for archive_entry in archive_files:
+            if archive_entry.name.endswith("/"):
+                continue
+            raw_names = raw_member_names.get(
+                self._normalize_unicode(archive_entry.name), []
+            )
+            archive_digest = (
+                archive_digests.get(raw_names[0]) if len(raw_names) == 1 else None
+            )
+            if archive_digest is None:
+                differences.append(
+                    f"Content could not be verified: {archive_entry.name}"
+                )
+                continue
+            directory_file = directory_inventory.get(
+                self._normalize_unicode(archive_entry.name)
+            )
+            try:
+                if (
+                    directory_file is None
+                    or not directory_file.is_file()
+                    or directory_file.is_symlink()
+                ):
+                    differences.append(
+                        f"Content could not be verified: {archive_entry.name}"
+                    )
+                    continue
+                digest = hashlib.sha256()
+                with directory_file.open("rb") as stream:
+                    for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                        digest.update(chunk)
+                directory_digest = digest.digest()
+            except OSError:
+                differences.append(f"Content could not be read: {archive_entry.name}")
+                continue
+            if archive_digest != directory_digest:
+                differences.append(f"Content mismatch for {archive_entry.name}")
+        return differences
+
+    def _find_normalized_collisions(self, files: list[File], source: str) -> list[str]:
+        normalized_names = [self._normalize_unicode(file.name) for file in files]
+        collisions = {
+            name for name, count in Counter(normalized_names).items() if count > 1
+        }
+        return [
+            f"Ambiguous normalized {source} path: {name}" for name in sorted(collisions)
+        ]
 
     def get_comparison_summary(self, results: list[ComparisonResult]) -> dict:
         """

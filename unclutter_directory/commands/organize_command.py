@@ -67,8 +67,51 @@ class OrganizeCommand:
             # Collect files to process
             files = collector.collect(self.config.target_dir)
 
-            # Filter out rules file from collected files
-            files = [f for f in files if f != self.config.rules_file_path]
+            # Filter out the rules file, even when its configured path is relative.
+            rules_file_path = self.config.rules_file_path
+            protected_file_identity = None
+            protected_directory_identities = set()
+            if rules_file_path is not None:
+                try:
+                    rules_stat = rules_file_path.stat()
+                    protected_file_identity = (rules_stat.st_dev, rules_stat.st_ino)
+                except OSError:
+                    pass
+                for parent in rules_file_path.parents:
+                    try:
+                        parent_stat = parent.stat()
+                        protected_directory_identities.add(
+                            (parent_stat.st_dev, parent_stat.st_ino)
+                        )
+                    except OSError:
+                        continue
+
+            filtered_files = []
+            for file_path in files:
+                if rules_file_path is None:
+                    filtered_files.append(file_path)
+                    continue
+                if file_path == rules_file_path:
+                    continue
+
+                try:
+                    file_stat = file_path.stat()
+                    file_identity = (file_stat.st_dev, file_stat.st_ino)
+                except OSError:
+                    filtered_files.append(file_path)
+                    continue
+
+                if file_identity == protected_file_identity:
+                    continue
+
+                if (
+                    file_path.is_dir()
+                    and file_identity in protected_directory_identities
+                ):
+                    continue
+
+                filtered_files.append(file_path)
+            files = filtered_files
 
             if not files:
                 logger.info("No files found to process")
