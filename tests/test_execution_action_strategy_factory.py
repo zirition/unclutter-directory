@@ -16,9 +16,6 @@ class MockStrategy(ActionStrategy):
     def execute(self, file_path, parent_path, target):
         pass
 
-    def validate(self, file_path, target):
-        return True
-
 
 @pytest.fixture
 def factory():

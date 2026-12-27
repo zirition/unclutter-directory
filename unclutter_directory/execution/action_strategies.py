@@ -18,11 +18,6 @@ class ActionStrategy(ABC):
         """Execute the action and return the resulting path, if any."""
         pass
 
-    @abstractmethod
-    def validate(self, file_path: Path, target: str) -> bool:
-        """Return whether the action can run with the given parameters."""
-        pass
-
     def _resolve_conflict(self, target_path: Path) -> Path:
         """Return a unique path by appending a numerical suffix when needed."""
         if not target_path.exists():
@@ -48,17 +43,6 @@ class ActionStrategy(ABC):
 class MoveStrategy(ActionStrategy):
     """Strategy for moving files and directories."""
 
-    def validate(self, file_path: Path, target: str) -> bool:
-        if not target or target.strip() == "":
-            self._logger.warning("Missing target for move action")
-            return False
-
-        if not file_path.exists():
-            self._logger.warning(f"Source path does not exist: {file_path}")
-            return False
-
-        return True
-
     def execute(self, file_path: Path, parent_path: Path, target: str) -> Path | None:
         try:
             target_dir = self._get_target_directory(target, parent_path)
@@ -80,13 +64,6 @@ class MoveStrategy(ActionStrategy):
 class DeleteStrategy(ActionStrategy):
     """Strategy for deleting files and directories."""
 
-    def validate(self, file_path: Path, target: str) -> bool:
-        if not file_path.exists():
-            self._logger.warning(f"Path does not exist: {file_path}")
-            return False
-
-        return True
-
     def execute(self, file_path: Path, parent_path: Path, target: str) -> Path | None:
         try:
             if file_path.is_dir():
@@ -106,36 +83,6 @@ class CompressStrategy(ActionStrategy):
     """Strategy for compressing files and directories into ZIP archives."""
 
     COMPRESSED_EXTENSIONS = {".zip", ".rar", ".7z", ".tar", ".gz", ".bz2"}
-
-    def validate(self, file_path: Path, target: str) -> bool:
-        if not target or target.strip() == "":
-            self._logger.warning("Compress action requires non-empty target parameter")
-            return False
-
-        if not file_path.exists():
-            self._logger.warning(f"Source path does not exist: {file_path}")
-            return False
-
-        if (
-            file_path.is_file()
-            and file_path.suffix.lower() in self.COMPRESSED_EXTENSIONS
-        ):
-            return True
-
-        try:
-            target_path = (
-                Path(target)
-                if Path(target).is_absolute()
-                else file_path.parent / target
-            )
-            if target_path.exists() and not target_path.is_dir():
-                self._logger.warning(f"Target is not a directory: {target_path}")
-                return False
-        except Exception as e:
-            self._logger.warning(f"Invalid target path '{target}': {e}")
-            return False
-
-        return True
 
     def execute(self, file_path: Path, parent_path: Path, target: str) -> Path | None:
         if (

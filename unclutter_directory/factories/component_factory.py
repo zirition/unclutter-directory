@@ -1,8 +1,5 @@
-import yaml
-
-from unclutter_directory.commons.aliases import Rules
-
 from ..commons import get_logger
+from ..commons.validations import load_rules_yaml
 from ..config.delete_unpacked_config import DeleteUnpackedConfig
 from ..config.organize_config import ExecutionMode, OrganizeConfig
 from ..execution.confirmation import (
@@ -37,7 +34,11 @@ class ComponentFactory:
         Raises:
             RuntimeError: If rules cannot be loaded
         """
-        rules = ComponentFactory._load_rules(config.rules_file)
+        try:
+            rules = load_rules_yaml(config.rules_file)
+        except OSError as e:
+            logger.error(f"Error loading rules file {config.rules_file}: {e}")
+            rules = None
         if rules is None:
             raise RuntimeError(f"Failed to load rules from {config.rules_file}")
 
@@ -76,31 +77,3 @@ class ComponentFactory:
             return AutomaticConfirmationHandler(always_confirm=config.always_delete)
         elif config.execution_mode == ExecutionMode.INTERACTIVE:
             return InteractiveConfirmationHandler()
-
-    @staticmethod
-    def _load_rules(rules_file: str) -> Rules | None:
-        """
-        Load rules from YAML file
-
-        Args:
-            rules_file: Path to rules file
-
-        Returns:
-            Loaded rules list or None if loading failed
-        """
-        try:
-            with open(rules_file, encoding="utf-8") as f:
-                rules = yaml.safe_load(f)
-
-            if not isinstance(rules, list):
-                logger.error(f"Rules file {rules_file} must contain a list")
-                return None
-
-            return rules
-
-        except yaml.YAMLError as e:
-            logger.error(f"YAML error in rules file {rules_file}: {e}")
-            return None
-        except (OSError, UnicodeDecodeError) as e:
-            logger.error(f"Error loading rules file {rules_file}: {e}")
-            return None

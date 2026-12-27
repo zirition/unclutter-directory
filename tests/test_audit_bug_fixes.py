@@ -251,15 +251,8 @@ def test_action_executor_raises_on_validation_error_when_requested(tmp_path):
         )
 
 
-def test_compress_strategy_validate_relative_target_and_empty_dir_and_cleanup(tmp_path):
+def test_compress_strategy_empty_dir_and_partial_zip_cleanup(tmp_path):
     strategy = CompressStrategy(Mock())
-
-    # Relative target that is an existing file should fail validation
-    blocking_file = tmp_path / "not_a_dir"
-    blocking_file.write_text("x")
-    src_file = tmp_path / "src.txt"
-    src_file.write_text("hello")
-    assert strategy.validate(src_file, "not_a_dir") is False
 
     # Empty root directory produces a ZIP with its root directory entry
     empty_dir = tmp_path / "empty_folder"

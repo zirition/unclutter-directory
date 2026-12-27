@@ -1,6 +1,9 @@
 import re
 from typing import Any
 
+import yaml
+
+from unclutter_directory.commons.aliases import Rules
 from unclutter_directory.commons.logging import logger
 from unclutter_directory.commons.parsers import parse_size, parse_time
 
@@ -15,6 +18,41 @@ VALID_CONDITIONS = {
     "newer",
 }
 VALID_ACTIONS = {"move", "delete", "compress"}
+
+
+def load_rules_yaml(rules_file: str) -> Rules | None:
+    """Load rules from a UTF-8 YAML file and verify it is a non-empty list."""
+    try:
+        with open(rules_file, encoding="utf-8") as f:
+            content = f.read()
+            if not content.strip():
+                logger.error("Rules file is empty or contains only whitespace")
+                return None
+
+            rules = yaml.safe_load(content)
+
+        if rules is None:
+            logger.error("Rules file is empty (None content)")
+            return None
+
+        if not isinstance(rules, list):
+            logger.error(
+                f"Rules file must contain a list of rules, got {type(rules).__name__}: {rules}"
+            )
+            return None
+
+        if not rules:
+            logger.error("Rules file contains empty list")
+            return None
+
+        return rules
+
+    except yaml.YAMLError as e:
+        logger.error(f"YAML parsing error in rules file '{rules_file}': {e}")
+        return None
+    except UnicodeDecodeError as e:
+        logger.error(f"Encoding error reading rules file '{rules_file}': {e}")
+        return None
 
 
 def _get_rule_identifier(rule_num: int, rule: dict) -> str:
