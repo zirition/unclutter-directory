@@ -343,6 +343,63 @@ def test_organize_never_delete_preserves_files_and_still_moves_archives(tmp_path
     assert not archive_path.exists()
 
 
+def test_organize_does_not_process_relative_rules_file(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    rules_file = tmp_path / "rules.yaml"
+    rules_file.write_text(
+        textwrap.dedent("""\
+            - conditions: {end: .yaml}
+              action: {type: delete}
+            """)
+    )
+
+    result = CliRunner().invoke(cli, [str(tmp_path), "rules.yaml", "--always-delete"])
+
+    assert result.exit_code == 0, result.output
+    assert rules_file.exists()
+
+
+def test_organize_does_not_process_case_alias_of_rules_file(tmp_path):
+    rules_file = tmp_path / "rules.yaml"
+    rules_file.write_text(
+        textwrap.dedent("""\
+            - conditions: {end: .yaml}
+              action: {type: delete}
+            """)
+    )
+    case_alias = tmp_path / "RULES.yaml"
+    if not case_alias.exists():
+        pytest.skip("filesystem is case-sensitive")
+
+    result = CliRunner().invoke(
+        cli, [str(tmp_path), str(case_alias), "--always-delete"]
+    )
+
+    assert result.exit_code == 0, result.output
+    assert rules_file.exists()
+
+
+def test_organize_preserves_directory_containing_rules_file(tmp_path):
+    rules_dir = tmp_path / "rules"
+    rules_dir.mkdir()
+    rules_file = rules_dir / "rules.yaml"
+    rules_file.write_text(
+        textwrap.dedent("""\
+            - is_directory: true
+              conditions: {start: rules}
+              action: {type: delete}
+            """)
+    )
+
+    result = CliRunner().invoke(
+        cli, [str(tmp_path), str(rules_file), "--always-delete"]
+    )
+
+    assert result.exit_code == 0, result.output
+    assert rules_dir.is_dir()
+    assert rules_file.is_file()
+
+
 def test_organize_with_delete_unpacked_always_delete(temp_path, caplog):
     """Test organize command with delete_unpacked_on_match and always_delete flag"""
     caplog.set_level(0)  # Capture all logs

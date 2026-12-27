@@ -2,6 +2,7 @@
 Tests for ArchiveDirectoryComparator.
 """
 
+import gzip
 import tempfile
 import zipfile
 from pathlib import Path
@@ -27,6 +28,25 @@ def test_no_duplicates_found(comparator_and_root):
     # Create empty directory
     result = comparator.find_potential_duplicates(root)
     assert len(result) == 0
+
+
+def test_gzip_with_embedded_name_matches_renamed_archive(comparator_and_root):
+    comparator, root = comparator_and_root
+    directory = root / "renamed"
+    directory.mkdir()
+    content = b"gzip content"
+    (directory / "original.txt").write_bytes(content)
+
+    archive_path = root / "renamed.gz"
+    with (
+        archive_path.open("wb") as raw,
+        gzip.GzipFile(filename="original.txt", mode="wb", fileobj=raw) as archive,
+    ):
+        archive.write(content)
+
+    result = comparator.compare_archive_and_directory(archive_path, directory)
+
+    assert result.identical
 
 
 @pytest.mark.parametrize("extension", [".zip", ".7z"])
@@ -131,6 +151,69 @@ def test_unsupported_archive_format(comparator_and_root):
     result = comparator.compare_archive_and_directory(unsupported_path, test_dir)
     assert not result.identical
     assert "Unsupported archive format" in result.differences[0]
+
+
+def test_same_size_content_mismatch_is_not_identical(comparator_and_root):
+    comparator, root = comparator_and_root
+    directory = root / "same-size"
+    directory.mkdir()
+    (directory / "item.txt").write_text("abcd")
+    archive_path = root / "same-size.zip"
+    with zipfile.ZipFile(archive_path, "w") as archive:
+        archive.writestr("item.txt", "wxyz")
+
+    result = comparator.compare_archive_and_directory(archive_path, directory)
+
+    assert not result.identical
+    assert any("Content mismatch" in difference for difference in result.differences)
+
+
+def test_hidden_entries_are_not_safe_to_delete(comparator_and_root):
+    comparator, root = comparator_and_root
+    directory = root / "hidden"
+    directory.mkdir()
+    (directory / "visible.txt").write_text("content")
+    (directory / ".keep").write_text("unique")
+    archive_path = root / "hidden.zip"
+    with zipfile.ZipFile(archive_path, "w") as archive:
+        archive.writestr("visible.txt", "content")
+
+    result = comparator.compare_archive_and_directory(archive_path, directory)
+
+    assert not result.identical
+    assert any("Hidden entry" in difference for difference in result.differences)
+
+
+def test_unique_empty_directory_is_not_safe_to_delete(comparator_and_root):
+    comparator, root = comparator_and_root
+    directory = root / "empty"
+    directory.mkdir()
+    (directory / "item.txt").write_text("content")
+    (directory / "unlisted").mkdir()
+    archive_path = root / "empty.zip"
+    with zipfile.ZipFile(archive_path, "w") as archive:
+        archive.writestr("item.txt", "content")
+
+    result = comparator.compare_archive_and_directory(archive_path, directory)
+
+    assert not result.identical
+    assert any(
+        "Extra in directory: unlisted/" in difference
+        for difference in result.differences
+    )
+
+
+def test_corrupt_archive_is_not_safe_to_delete(comparator_and_root):
+    comparator, root = comparator_and_root
+    directory = root / "corrupt"
+    directory.mkdir()
+    archive_path = root / "corrupt.zip"
+    archive_path.write_bytes(b"not a zip")
+
+    result = comparator.compare_archive_and_directory(archive_path, directory)
+
+    assert not result.identical
+    assert "Archive contents could not be verified" in result.differences
 
 
 def test_compare_summary(comparator_and_root):
