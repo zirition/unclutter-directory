@@ -80,6 +80,10 @@ class DeleteUnpackedCommand:
                         action_type="delete",
                     ):
                         try:
+                            if not self.comparator.recheck_before_deletion(
+                                archive_path, directory_path
+                            ):
+                                continue
                             shutil.rmtree(directory_path)
                             deleted_count += 1
                         except Exception as e:

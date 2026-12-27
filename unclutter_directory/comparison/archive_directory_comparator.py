@@ -203,6 +203,15 @@ class ArchiveDirectoryComparator:
         # No prefix to strip, return original file
         return file
 
+    def recheck_before_deletion(self, archive_path: Path, directory_path: Path) -> bool:
+        """Confirmation can take arbitrarily long. Never rely on the earlier inventory."""
+        result = self.compare_archive_and_directory(archive_path, directory_path)
+        if not result.identical:
+            logger.warning(
+                f"Skipping deletion of {directory_path}: contents changed or could not be verified"
+            )
+        return result.identical
+
     def compare_archive_and_directory(
         self, archive_path: Path, directory_path: Path
     ) -> ComparisonResult:

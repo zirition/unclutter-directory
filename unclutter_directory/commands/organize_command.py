@@ -1,7 +1,7 @@
 import sys
 
 from ..commons import get_logger, setup_logging
-from ..config.organize_config import OrganizeConfig
+from ..config.organize_config import OrganizeConfig, rules_parent_identities
 from ..execution.file_processor import FileProcessor
 from ..factories.component_factory import ComponentFactory
 from ..validation import validate_organize_config
@@ -55,21 +55,9 @@ class OrganizeCommand:
 
         # Filter out the rules file, even when its configured path is relative.
         rules_file_path = self.config.rules_file_path
-        protected_file_identity = None
-        protected_directory_identities = set()
-        try:
-            rules_stat = rules_file_path.stat()
-            protected_file_identity = (rules_stat.st_dev, rules_stat.st_ino)
-        except OSError:
-            pass
-        for parent in rules_file_path.parents:
-            try:
-                parent_stat = parent.stat()
-                protected_directory_identities.add(
-                    (parent_stat.st_dev, parent_stat.st_ino)
-                )
-            except OSError:
-                continue
+        rules_stat = rules_file_path.stat()
+        protected_file_identity = (rules_stat.st_dev, rules_stat.st_ino)
+        protected_directory_identities = rules_parent_identities(rules_file_path)
 
         filtered_files = []
         for file_path in files:

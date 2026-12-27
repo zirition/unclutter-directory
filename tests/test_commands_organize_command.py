@@ -17,6 +17,7 @@ def mock_config(tmp_path):
     mock = Mock(spec=OrganizeConfig)
     mock.target_dir = tmp_path
     mock.rules_file_path = tmp_path / "rules.yaml"
+    mock.rules_file_path.touch()
     mock.dry_run = False
     mock.quiet = False
     return mock

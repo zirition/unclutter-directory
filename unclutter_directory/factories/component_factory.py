@@ -1,5 +1,3 @@
-from ..commons import get_logger
-from ..commons.validations import load_rules_yaml
 from ..config.delete_unpacked_config import DeleteUnpackedConfig
 from ..config.organize_config import ExecutionMode, OrganizeConfig
 from ..execution.confirmation import (
@@ -11,8 +9,6 @@ from ..execution.confirmation import (
 from ..file_operations.file_collector import FileCollector
 from ..file_operations.file_matcher import FileMatcher
 
-logger = get_logger()
-
 
 class ComponentFactory:
     """
@@ -22,27 +18,10 @@ class ComponentFactory:
 
     @staticmethod
     def create_file_matcher(config: OrganizeConfig) -> FileMatcher:
-        """
-        Create configured FileMatcher with loaded rules
-
-        Args:
-            config: Configuration containing rules file path
-
-        Returns:
-            Configured FileMatcher instance
-
-        Raises:
-            RuntimeError: If rules cannot be loaded
-        """
-        try:
-            rules = load_rules_yaml(config.rules_file)
-        except OSError as e:
-            logger.error(f"Error loading rules file {config.rules_file}: {e}")
-            rules = None
-        if rules is None:
-            raise RuntimeError(f"Failed to load rules from {config.rules_file}")
-
-        return FileMatcher(rules)
+        """Use exactly the rules checked by RulesFileValidator."""
+        if config.validated_rules is None:
+            raise RuntimeError("Rules must be validated before processing")
+        return FileMatcher(config.validated_rules)
 
     @staticmethod
     def create_file_collector(config: OrganizeConfig) -> FileCollector:

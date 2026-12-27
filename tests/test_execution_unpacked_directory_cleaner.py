@@ -17,6 +17,7 @@ class TestUnpackedDirectoryCleaner:
         config = Mock(spec=OrganizeConfig)
         config.always_delete = True
         config.include_hidden = False
+        config.rules_file_path = None
         config.never_delete = False
         config.execution_mode = ExecutionMode.AUTOMATIC
         return config
@@ -27,6 +28,7 @@ class TestUnpackedDirectoryCleaner:
         config.always_delete = False
         config.never_delete = True
         config.include_hidden = False
+        config.rules_file_path = None
         config.execution_mode = ExecutionMode.DRY_RUN
         return config
 

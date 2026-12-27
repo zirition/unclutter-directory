@@ -1,6 +1,8 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
+
+from ..commons.aliases import Rules
 
 
 class ExecutionMode(Enum):
@@ -22,6 +24,9 @@ class OrganizeConfig:
     always_delete: bool
     never_delete: bool
     include_hidden: bool
+    validated_rules: Rules | None = field(
+        default=None, init=False, repr=False, compare=False
+    )
 
     def __post_init__(self):
         """Validate configuration after initialization"""
@@ -42,3 +47,11 @@ class OrganizeConfig:
     def rules_file_path(self) -> Path | None:
         """Get rules file as Path object"""
         return Path(self.rules_file) if self.rules_file else None
+
+
+def rules_parent_identities(rules_path: Path) -> set[tuple[int, int]]:
+    """Protect directories containing either the configured link or its target."""
+    parents = set(rules_path.parents) | set(rules_path.resolve(strict=True).parents)
+    return {
+        (info.st_dev, info.st_ino) for info in (parent.stat() for parent in parents)
+    }

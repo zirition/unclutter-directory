@@ -1,6 +1,7 @@
 """Action strategy implementations."""
 
 import shutil
+import stat
 import zipfile
 from abc import ABC, abstractmethod
 from pathlib import Path
@@ -85,6 +86,7 @@ class CompressStrategy(ActionStrategy):
     COMPRESSED_EXTENSIONS = {".zip", ".rar", ".7z", ".tar", ".gz", ".bz2"}
 
     def execute(self, file_path: Path, parent_path: Path, target: str) -> Path | None:
+        self._check_entry(file_path)
         if (
             file_path.is_file()
             and file_path.suffix.lower() in self.COMPRESSED_EXTENSIONS
@@ -159,17 +161,28 @@ class CompressStrategy(ActionStrategy):
             else:
                 zipf.write(source_path, source_path.name)
 
-    def _add_directory_to_zip(self, zipf: zipfile.ZipFile, source_path: Path) -> None:
-        entries = list(source_path.rglob("*"))
-        if not entries:
-            zipf.writestr(f"{source_path.name}/", "")
-            return
+    @staticmethod
+    def _check_entry(path: Path) -> bool:
+        """Return whether an entry is a directory, rejecting lossy ZIP inputs."""
+        mode = path.lstat().st_mode
+        if stat.S_ISLNK(mode):
+            raise ValueError(f"Refusing to compress symlink: {path}")
+        if stat.S_ISDIR(mode):
+            return True
+        if not stat.S_ISREG(mode):
+            raise ValueError(f"Unsupported entry for compression: {path}")
+        return False
 
-        for file_path in entries:
-            if file_path.is_file():
-                arcname = file_path.relative_to(source_path.parent)
-                zipf.write(file_path, arcname)
-            elif file_path.is_dir():
-                if not list(file_path.iterdir()):
-                    arcname = file_path.relative_to(source_path.parent)
-                    zipf.writestr(str(arcname) + "/", "")
+    def _add_directory_to_zip(self, zipf: zipfile.ZipFile, source_path: Path) -> None:
+        pending = [source_path]
+        while pending:
+            directory = pending.pop()
+            entries = list(directory.iterdir())
+            if not entries:
+                name = directory.relative_to(source_path.parent).as_posix()
+                zipf.writestr(name + "/", "")
+            for entry in entries:
+                if self._check_entry(entry):
+                    pending.append(entry)
+                else:
+                    zipf.write(entry, entry.relative_to(source_path.parent))

@@ -101,7 +101,8 @@ a shared storage budget such as “keep the newest 2.5 GB” are unsupported.
 
 A rules file is a nonempty YAML list. Each rule needs at least one
 `conditions` entry and one `action`. Optional `name` and `description` fields
-can explain its purpose.
+can explain its purpose. Unknown rule and action fields are rejected. Each run
+uses the rules it validated, even if the YAML file changes during processing.
 
 1. `organize` considers the immediate children of the supplied directory.
    Names starting with a dot are skipped unless you pass `--include-hidden`.
@@ -156,6 +157,9 @@ For example, this rule replaces large, inactive project folders with ZIP files.
     target: "/Volumes/Backup/ProjectArchives/"
 ```
 
+Compression rejects symbolic links and special files, including entries inside
+a selected folder. If any entry cannot be archived, the source is preserved.
+
 ### Preview and deletion controls
 
 **Use `organize --dry-run` to preview all actions.** By default, moves and
@@ -202,8 +206,9 @@ unclutter-directory delete-unpacked ~/Downloads --never-delete
 ```
 
 Omit the flag for interactive confirmation before removing matching extracted
-directories. The archive stays in place. Use `--include-hidden` to include
-hidden entries in the comparison.
+directories. The archive stays in place. The tool compares the contents again
+after confirmation and skips deletion if they no longer match.
+Use `--include-hidden` to include hidden entries in the comparison.
 
 To check for a matching extracted directory after moving an archive, set
 `delete_unpacked_on_match` on the rule at the same level as `conditions`.
