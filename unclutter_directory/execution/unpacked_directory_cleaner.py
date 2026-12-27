@@ -16,6 +16,7 @@ class UnpackedDirectoryCleaner:
 
     def __init__(self, config: OrganizeConfig):
         self.config = config
+        self.deleted_directories: set[Path] = set()
         self.comparator = ArchiveDirectoryComparator(
             include_hidden=config.include_hidden
         )
@@ -91,6 +92,7 @@ class UnpackedDirectoryCleaner:
                 return
             logger.info(f"Proceeding with deletion of {expected_dir_path}")
             shutil.rmtree(expected_dir_path)
+            self.deleted_directories.add(expected_dir_path)
             logger.info(f"✅ Deleted duplicate directory: {expected_dir_path}")
         else:
             logger.info(f"Deletion skipped for {expected_dir_path}")

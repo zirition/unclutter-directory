@@ -283,9 +283,7 @@ class ArchiveDirectoryComparator:
                     ).append(file.name)
                     processed_archive_files.append(processed_file)
 
-            # Include explicit archive directories and all parent directories implied
-            # by regular members. This makes an unlisted local empty directory visible
-            # as an extra entry instead of silently accepting it.
+            # Archives may omit parents of both files and empty directories.
             archive_directory_names = {
                 self._normalize_unicode(file.name)
                 for file in processed_archive_files
@@ -293,15 +291,13 @@ class ArchiveDirectoryComparator:
             }
             implied_directories = {}
             for file in processed_archive_files:
-                if file.name.endswith("/"):
-                    continue
-                parts = file.name.split("/")[:-1]
+                parts = file.name.removesuffix("/").split("/")[:-1]
                 for end in range(1, len(parts) + 1):
                     name = "/".join(parts[:end]) + "/"
                     normalized_name = self._normalize_unicode(name)
                     if normalized_name not in archive_directory_names:
                         implied_directories[normalized_name] = name
-            for normalized_name, name in implied_directories.items():
+            for name in implied_directories.values():
                 processed_archive_files.append(
                     File(
                         path=archive_path.parent,
@@ -310,7 +306,6 @@ class ArchiveDirectoryComparator:
                         size=0,
                     )
                 )
-                archive_directory_names.add(normalized_name)
 
             # Compare structures
             differences = self._compare_file_structures(

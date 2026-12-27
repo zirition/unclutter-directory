@@ -76,6 +76,8 @@ class ActionExecutor:
                         cleaner = UnpackedDirectoryCleaner(config)
                     cleaner.clean(file_path, final_path)
                 except Exception as clean_e:
+                    if raise_on_error:
+                        raise
                     logger.error(
                         f"Error during unpacked directory cleanup for {file_path}: {clean_e}"
                     )

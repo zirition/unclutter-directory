@@ -85,12 +85,15 @@ class CompressStrategy(ActionStrategy):
 
     COMPRESSED_EXTENSIONS = {".zip", ".rar", ".7z", ".tar", ".gz", ".bz2"}
 
+    @classmethod
+    def should_skip(cls, file_path: Path) -> bool:
+        is_directory = cls._check_entry(file_path)
+        return (
+            not is_directory and file_path.suffix.lower() in cls.COMPRESSED_EXTENSIONS
+        )
+
     def execute(self, file_path: Path, parent_path: Path, target: str) -> Path | None:
-        self._check_entry(file_path)
-        if (
-            file_path.is_file()
-            and file_path.suffix.lower() in self.COMPRESSED_EXTENSIONS
-        ):
+        if self.should_skip(file_path):
             self._logger.info(f"Skipping compression for archive file: {file_path}")
             return None
 

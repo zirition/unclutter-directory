@@ -203,7 +203,7 @@ def test_execute_keyboard_interrupt(mock_setup_logging, mock_logger, mock_config
     command = OrganizeCommand(mock_config)
 
     with patch.object(command, "_validate_config", side_effect=KeyboardInterrupt()):
-        command.execute()
+        assert command.execute() == 130
 
     mock_setup_logging.assert_called_once_with(mock_config.quiet)
     mock_logger.info.assert_called_once_with("\nOperation cancelled by user")
@@ -361,7 +361,7 @@ def test_organize_counts_failed_action_separately_from_successful_delete(
         cli, ["organize", str(tmp_path), str(rules), "--always-delete"]
     )
 
-    assert result.exit_code == 0, result.output
+    assert result.exit_code == 1, result.output
     assert "Processing completed: 1/3 files processed" in caplog.text
     assert "1 files had errors during processing" in caplog.text
     assert (tmp_path / "failed.txt").is_file()
@@ -438,3 +438,96 @@ def test_organize_with_delete_unpacked(
     else:
         assert "[DRY RUN] Would move for" in caplog.text
         assert "Cleaning unpacked directory" not in caplog.text
+
+
+def test_only_action_failed_in_quiet_mode(tmp_path):
+    rules = tmp_path / "rules.yaml"
+    rules.write_text(
+        "- conditions: {end: .txt}\n  action: {type: compress, target: blocked}\n"
+    )
+    (tmp_path / "blocked").touch()
+    source = tmp_path / "source.txt"
+    source.write_text("original")
+    result = CliRunner().invoke(cli, ["organize", str(tmp_path), str(rules), "--quiet"])
+    assert result.exit_code == 1, result.output
+    assert source.read_text() == "original"
+    assert "blocked" in result.output
+
+
+def test_preview_matches_real_compression_and_delete_skips(tmp_path):
+    rules = tmp_path / "rules.yaml"
+    rules.write_text(
+        "- conditions: {end: .log}\n  action: {type: delete}\n"
+        "- conditions: {start: item}\n  action: {type: compress, target: out}\n"
+    )
+    for name in ["item.ZIP", "item.txt", "item.log"]:
+        (tmp_path / name).write_text("data")
+    args = ["organize", str(tmp_path), str(rules), "--never-delete"]
+    preview = CliRunner().invoke(cli, [*args, "--dry-run"])
+    assert preview.exit_code == 0, preview.output
+    assert "1/3 files would be processed" in preview.output
+    assert "Would delete" not in preview.output
+    assert preview.output.count("Would compress") == 1
+    assert not (tmp_path / "out").exists()
+    assert (tmp_path / "item.txt").exists()
+    real = CliRunner().invoke(cli, args)
+    assert real.exit_code == 0, real.output
+    assert "1/3 files processed" in real.output
+    assert (tmp_path / "out/item.zip").exists()
+    assert (tmp_path / "item.ZIP").exists()
+    assert (tmp_path / "item.log").exists()
+
+
+@pytest.mark.parametrize("command", ["organize", "delete-unpacked"])
+def test_failed_duplicate_removal_returns_error(tmp_path, command):
+    folder = tmp_path / "project"
+    folder.mkdir()
+    (folder / "data").write_text("contents")
+    with ZipFile(tmp_path / "project.zip", "w") as archive:
+        archive.writestr("data", "contents")
+    args = [command, str(tmp_path), "--always-delete"]
+    if command == "organize":
+        (tmp_path / ".unclutter_rules.yaml").write_text(
+            "- conditions: {end: .zip}\n  action: {type: move, target: out}\n"
+            "  delete_unpacked_on_match: true\n"
+        )
+    with patch("shutil.rmtree", side_effect=PermissionError("denied")):
+        result = CliRunner().invoke(cli, args)
+    assert result.exit_code == 1, result.output
+    assert "denied" in result.output
+    assert folder.is_dir()
+
+
+def test_already_cleaned_folder_is_not_an_error(tmp_path):
+    folder = tmp_path / "project"
+    folder.mkdir()
+    (folder / "data").write_text("contents")
+    source = tmp_path / "project.zip"
+    with ZipFile(source, "w") as archive:
+        archive.writestr("data", "contents")
+    (tmp_path / ".unclutter_rules.yaml").write_text(
+        "- conditions: {end: .zip}\n  action: {type: move, target: out}\n"
+        "  delete_unpacked_on_match: true\n"
+    )
+    with patch(
+        "unclutter_directory.file_operations.file_collector.FileCollector.collect",
+        return_value=[source, folder],
+    ):
+        result = CliRunner().invoke(cli, ["organize", str(tmp_path), "--always-delete"])
+    assert result.exit_code == 0, result.output
+    assert not folder.exists()
+    assert "Error processing" not in result.output
+
+
+def test_preview_does_not_skip_directory_with_archive_suffix(tmp_path):
+    folder = tmp_path / "folder.zip"
+    folder.mkdir()
+    (tmp_path / ".unclutter_rules.yaml").write_text(
+        "- is_directory: true\n  conditions: {end: .zip}\n"
+        "  action: {type: compress, target: out}\n"
+    )
+    result = CliRunner().invoke(cli, ["organize", str(tmp_path), "--dry-run"])
+    assert result.exit_code == 0, result.output
+    assert "Would compress" in result.output
+    assert folder.is_dir()
+    assert not (tmp_path / "out").exists()

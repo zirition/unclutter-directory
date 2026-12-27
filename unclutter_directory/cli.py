@@ -64,7 +64,9 @@ def organize(
         )
 
         command = OrganizeCommand(config)
-        command.execute()
+        status = command.execute()
+        if status:
+            sys.exit(status)
 
     except ValueError as e:
         logger.error(f"Configuration error: {e}")
@@ -157,7 +159,9 @@ def delete_unpacked(
         )
 
         command = DeleteUnpackedCommand(config)
-        command.execute()
+        status = command.execute()
+        if status:
+            sys.exit(status)
 
     except ValueError as e:
         logger.error(f"Configuration error: {e}")

@@ -19,7 +19,7 @@ class OrganizeCommand:
         self.config = config
         self.factory = ComponentFactory()
 
-    def execute(self) -> None:
+    def execute(self) -> int:
         """
         Execute the organize operation following the complete workflow:
         1. Setup logging
@@ -29,9 +29,10 @@ class OrganizeCommand:
         try:
             setup_logging(self.config.quiet)
             self._validate_config()
-            self._process_files()
+            return self._process_files()
         except KeyboardInterrupt:
             logger.info("\nOperation cancelled by user")
+            return 130
         except Exception as e:
             logger.error(f"Unexpected error during organize operation: {e}")
             raise
@@ -45,7 +46,7 @@ class OrganizeCommand:
                 logger.error(f"  • {error}")
             sys.exit(1)
 
-    def _process_files(self) -> None:
+    def _process_files(self) -> int:
         """Process all files in target directory"""
         collector = self.factory.create_file_collector(self.config)
         matcher = self.factory.create_file_matcher(self.config)
@@ -82,12 +83,13 @@ class OrganizeCommand:
 
         if not files:
             logger.info("No files found to process")
-            return
+            return 0
 
         processor = FileProcessor(matcher, confirmation_handler, self.config)
         stats = processor.process_files(files, self.config.target_dir)
 
         self._log_processing_summary(stats)
+        return 1 if stats["errors"] else 0
 
     def _log_processing_summary(self, stats: dict[str, int]) -> None:
         """Log processing summary statistics"""
