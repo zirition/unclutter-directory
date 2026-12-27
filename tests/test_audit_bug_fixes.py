@@ -209,6 +209,11 @@ def test_corrupt_single_file_archives_return_empty(tmp_path):
     corrupt_gz = tmp_path / "bad.gz"
     corrupt_gz.write_bytes(b"not a gzip")
     assert GzipArchive().get_files(File.from_path(corrupt_gz)) == []
+    assert GzipArchive().get_file_digests(File.from_path(corrupt_gz)) is None
+
+    truncated_gz = tmp_path / "truncated.gz"
+    truncated_gz.write_bytes(b"\x1f\x8b\x08\x00\x00\x00\x00\x00\x00\x03" + b"\x00" * 10)
+    assert GzipArchive().get_file_digests(File.from_path(truncated_gz)) is None
 
     corrupt_bz2 = tmp_path / "bad.bz2"
     corrupt_bz2.write_bytes(b"not a bzip2")

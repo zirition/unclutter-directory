@@ -90,6 +90,10 @@ def test_rules_file_empty(make_config, validator):
         Path(empty_file_path).unlink(missing_ok=True)
 
 
+@pytest.mark.skipif(
+    hasattr(os, "geteuid") and os.geteuid() == 0,
+    reason="Root can read files regardless of permissions",
+)
 def test_rules_file_not_readable(make_config, validator):
     # Create a temporary file with no read permissions
     with tempfile.NamedTemporaryFile(delete=False) as f:

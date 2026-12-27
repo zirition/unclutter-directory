@@ -5,6 +5,7 @@ import lzma
 import struct
 import tarfile
 import zipfile
+import zlib
 from abc import ABC, abstractmethod
 from pathlib import Path
 
@@ -298,7 +299,7 @@ class GzipArchive(CompressedArchive):
             with gzip.open(archive_path, "rb") as stream:
                 digest = _sha256_stream(stream)
             return {member_name: digest}
-        except OSError:
+        except (OSError, EOFError, zlib.error):
             return None
 
     @staticmethod
