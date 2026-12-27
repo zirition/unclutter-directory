@@ -1,6 +1,4 @@
-"""
-Tests for ArchiveDirectoryComparator.
-"""
+"""Tests for ArchiveDirectoryComparator."""
 
 import gzip
 import tarfile
@@ -15,7 +13,6 @@ from unclutter_directory.comparison import ArchiveDirectoryComparator, Compariso
 
 @pytest.fixture
 def comparator_and_root():
-    """Set up test fixtures."""
     temp_dir = tempfile.TemporaryDirectory()
     root = Path(temp_dir.name)
     comparator = ArchiveDirectoryComparator()
@@ -23,10 +20,21 @@ def comparator_and_root():
     temp_dir.cleanup()
 
 
+def _create_archive(path: Path, extension: str) -> None:
+    if extension == ".zip":
+        with zipfile.ZipFile(path, "w") as zf:
+            zf.writestr("file1.txt", "content")
+        return
+
+    import py7zr
+
+    with py7zr.SevenZipFile(path, "w") as szf:
+        szf.writestr("file1.txt", "content")
+
+
 def test_no_duplicates_found(comparator_and_root):
     """Test when no archive-directory pairs exist."""
     comparator, root = comparator_and_root
-    # Create empty directory
     result = comparator.find_potential_duplicates(root)
     assert len(result) == 0
 
@@ -72,41 +80,23 @@ def test_gzip_with_embedded_name_matches_renamed_archive(comparator_and_root):
 
 
 @pytest.mark.parametrize("extension", [".zip", ".7z"])
-def test_without_matching_directory(comparator_and_root, extension, request):
+def test_without_matching_directory(comparator_and_root, extension):
     """Test archive file without corresponding directory."""
     comparator, root = comparator_and_root
-    # Create archive file
-    if extension == ".zip":
-        with zipfile.ZipFile(root / f"test{extension}", "w") as zf:
-            zf.writestr("file1.txt", "content")
-    else:  # .7z
-        import py7zr
-
-        with py7zr.SevenZipFile(root / f"test{extension}", "w") as szf:
-            szf.writestr("file1.txt", "content")
+    _create_archive(root / f"test{extension}", extension)
 
     result = comparator.find_potential_duplicates(root)
-    assert len(result) == 0  # No corresponding directory
+    assert len(result) == 0
 
 
 @pytest.mark.parametrize("extension", [".zip", ".7z"])
-def test_with_matching_directory(comparator_and_root, extension, request):
+def test_with_matching_directory(comparator_and_root, extension):
     """Test archive file with corresponding directory."""
     comparator, root = comparator_and_root
-    # Create directory
     test_dir = root / "test"
     test_dir.mkdir()
-
-    # Create archive file
     archive_path = root / f"test{extension}"
-    if extension == ".zip":
-        with zipfile.ZipFile(archive_path, "w") as zf:
-            zf.writestr("file1.txt", "content")
-    else:  # .7z
-        import py7zr
-
-        with py7zr.SevenZipFile(archive_path, "w") as szf:
-            szf.writestr("file1.txt", "content")
+    _create_archive(archive_path, extension)
 
     result = comparator.find_potential_duplicates(root)
     assert len(result) == 1
@@ -137,13 +127,11 @@ def test_with_matching_directory(comparator_and_root, extension, request):
 def test_compare_structures(comparator_and_root, case):
     """Test comparison of structures."""
     comparator, root = comparator_and_root
-    # Create directory with files
     test_dir = root / "test"
     test_dir.mkdir()
     for filename, content in case.get("files", []):
         (test_dir / filename).write_text(content)
 
-    # Create zip file
     zip_path = root / "test.zip"
     with zipfile.ZipFile(zip_path, "w") as zf:
         for filename, content in case.get("files", []):
@@ -162,11 +150,8 @@ def test_compare_structures(comparator_and_root, case):
 def test_unsupported_archive_format(comparator_and_root):
     """Test handling of unsupported archive format."""
     comparator, root = comparator_and_root
-    # Create directory
     test_dir = root / "test"
     test_dir.mkdir()
-
-    # Create file with unsupported extension
     unsupported_path = root / "test.tar"
     unsupported_path.write_text("fake archive")
 
@@ -241,7 +226,6 @@ def test_corrupt_archive_is_not_safe_to_delete(comparator_and_root):
 def test_compare_summary(comparator_and_root):
     """Test comparison summary generation."""
     comparator, root = comparator_and_root
-    # Create two comparison results
     result1 = ComparisonResult(root / "test1.zip", root / "test1", True, [], [], [])
     result2 = ComparisonResult(
         root / "test2.zip", root / "test2", False, [], [], ["difference"]

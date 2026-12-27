@@ -1,6 +1,4 @@
-"""
-Unpacked Directory Cleaner - Handles cleaning of unpacked directories after archive processing.
-"""
+"""Clean unpacked directories that match processed archives."""
 
 import shutil
 from pathlib import Path
@@ -14,15 +12,9 @@ logger = get_logger()
 
 
 class UnpackedDirectoryCleaner:
-    """Orchestrates the comparison and deletion of unpacked directories that are identical to archives."""
+    """Compare and delete unpacked directories identical to archives."""
 
     def __init__(self, config: OrganizeConfig):
-        """
-        Initialize the UnpackedDirectoryCleaner.
-
-        Args:
-            config: Configuration object containing deletion and dry-run settings.
-        """
         self.config = config
         self.comparator = ArchiveDirectoryComparator(
             include_hidden=config.include_hidden
@@ -30,13 +22,7 @@ class UnpackedDirectoryCleaner:
         self._confirmation_handler: ConfirmationHandler | None = None
 
     def clean(self, original_archive_path: Path, final_archive_path: Path) -> None:
-        """
-        Clean the unpacked directory if it is identical to the final archive.
-
-        Args:
-            original_archive_path: The original path of the archive (used to locate the unpacked dir).
-            final_archive_path: The final path of the archive after processing.
-        """
+        """Clean the unpacked directory if it is identical to the final archive."""
         logger.info(
             f"Checking for unpacked directory to clean for archive: {final_archive_path}"
         )
@@ -78,7 +64,6 @@ class UnpackedDirectoryCleaner:
                 self.config
             )
 
-        # Use confirmation handler to decide whether to delete
         context_info = f"directory '{expected_dir_path.name}' (identical to '{final_archive_path.name}')"
         prompt_template = (
             "Delete duplicate directory '{context}'? [Y(es)/N(o)/A(ll)/Never]: "
@@ -92,10 +77,7 @@ class UnpackedDirectoryCleaner:
             action_type="delete",
         ):
             logger.info(f"Proceeding with deletion of {expected_dir_path}")
-            if self.config.never_delete:
-                logger.info(f"[DRY RUN] Would delete directory: {expected_dir_path}")
-            else:
-                shutil.rmtree(expected_dir_path)
-                logger.info(f"✅ Deleted duplicate directory: {expected_dir_path}")
+            shutil.rmtree(expected_dir_path)
+            logger.info(f"✅ Deleted duplicate directory: {expected_dir_path}")
         else:
             logger.info(f"Deletion skipped for {expected_dir_path}")

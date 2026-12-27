@@ -92,39 +92,26 @@ class CompressedArchive(ABC):
 
 
 class ZipArchive(CompressedArchive):
-    def __init__(self):
-        pass
+    @staticmethod
+    def _open_archive(archive_path: Path) -> zipfile.ZipFile:
+        try:
+            return zipfile.ZipFile(archive_path, "r", metadata_encoding="utf-8")
+        except UnicodeDecodeError:
+            return zipfile.ZipFile(archive_path, "r")
 
     def get_files(self, file: File) -> list[File]:
         archive_path = file.path / file.name
         try:
-            # Try with UTF-8 encoding first (handles most modern ZIP files correctly)
-            try:
-                with zipfile.ZipFile(
-                    archive_path, "r", metadata_encoding="utf-8"
-                ) as zipf:
-                    return [
-                        File(
-                            file.path,
-                            info.filename,
-                            info.date_time,
-                            info.file_size,
-                        )
-                        for info in zipf.infolist()
-                    ]
-            except (TypeError, UnicodeDecodeError):
-                # Fallback for older Python versions or if metadata_encoding is not supported
-                # Also handles cases where the ZIP file metadata is not UTF-8 encoded
-                with zipfile.ZipFile(archive_path, "r") as zipf:
-                    return [
-                        File(
-                            file.path,
-                            info.filename,
-                            info.date_time,
-                            info.file_size,
-                        )
-                        for info in zipf.infolist()
-                    ]
+            with self._open_archive(archive_path) as zipf:
+                return [
+                    File(
+                        file.path,
+                        info.filename,
+                        info.date_time,
+                        info.file_size,
+                    )
+                    for info in zipf.infolist()
+                ]
         except (zipfile.BadZipFile, OSError):
             logger.error(f"❌ Error reading zip file: {archive_path}")
             return []
@@ -132,11 +119,7 @@ class ZipArchive(CompressedArchive):
     def get_file_digests(self, file: File) -> dict[str, bytes] | None:
         try:
             archive_path = file.path / file.name
-            try:
-                archive = zipfile.ZipFile(archive_path, metadata_encoding="utf-8")
-            except (TypeError, UnicodeDecodeError):
-                archive = zipfile.ZipFile(archive_path)
-            with archive:
+            with self._open_archive(archive_path) as archive:
                 digests = {}
                 for info in archive.infolist():
                     if info.is_dir():
@@ -149,9 +132,6 @@ class ZipArchive(CompressedArchive):
 
 
 class RarArchive(CompressedArchive):
-    def __init__(self):
-        pass
-
     def get_files(self, file: File) -> list[File]:
         archive_path = file.path / file.name
         try:
@@ -184,9 +164,6 @@ class RarArchive(CompressedArchive):
 
 
 class SevenZipArchive(CompressedArchive):
-    def __init__(self):
-        pass
-
     def get_files(self, file: File) -> list[File]:
         archive_path = file.path / file.name
         try:
@@ -270,9 +247,6 @@ class SevenZipArchive(CompressedArchive):
 
 
 class GzipArchive(CompressedArchive):
-    def __init__(self):
-        pass
-
     def get_files(self, file: File) -> list[File]:
         archive_path = file.path / file.name
         try:
@@ -359,9 +333,14 @@ class GzipArchive(CompressedArchive):
         return struct.unpack("<I", size_bytes)[0]
 
 
-class Bzip2Archive(CompressedArchive):
-    def __init__(self):
-        pass
+class _StreamArchive(CompressedArchive):
+    _label: str
+    _suffixes: tuple[str, ...]
+    _errors: tuple[type[BaseException], ...]
+
+    @staticmethod
+    def _open(archive_path: Path):
+        raise NotImplementedError
 
     def get_files(self, file: File) -> list[File]:
         archive_path = file.path / file.name
@@ -369,77 +348,52 @@ class Bzip2Archive(CompressedArchive):
             name = self._default_name(archive_path)
             size = self._read_uncompressed_size(archive_path)
             return [File(file.path, name, file.date, size)]
-        except (OSError, EOFError) as e:
-            logger.error(f"❌ Error reading bzip2 file {archive_path}: {e}")
+        except self._errors as e:
+            logger.error(f"❌ Error reading {self._label} file {archive_path}: {e}")
             return []
 
     def get_file_digests(self, file: File) -> dict[str, bytes] | None:
+        archive_path = file.path / file.name
         try:
-            with bz2.open(file.path / file.name, "rb") as stream:
+            with self._open(archive_path) as stream:
                 digest = _sha256_stream(stream)
-            return {self._default_name(file.path / file.name): digest}
-        except (OSError, EOFError):
+            return {self._default_name(archive_path): digest}
+        except self._errors:
             return None
 
-    @staticmethod
-    def _default_name(archive_path: Path) -> str:
+    def _default_name(self, archive_path: Path) -> str:
         name = archive_path.name
-        for suffix in (".bz2", ".bz"):
+        for suffix in self._suffixes:
             if name.lower().endswith(suffix):
                 return name[: -len(suffix)]
         return name
 
-    @staticmethod
-    def _read_uncompressed_size(archive_path: Path) -> int:
-        with bz2.BZ2File(archive_path, "rb") as handle:
+    def _read_uncompressed_size(self, archive_path: Path) -> int:
+        with self._open(archive_path) as handle:
             size = 0
-            while True:
-                chunk = handle.read(1024 * 1024)
-                if not chunk:
-                    break
+            while chunk := handle.read(1024 * 1024):
                 size += len(chunk)
             return size
 
 
-class XzArchive(CompressedArchive):
-    def __init__(self):
-        pass
-
-    def get_files(self, file: File) -> list[File]:
-        archive_path = file.path / file.name
-        try:
-            name = self._default_name(archive_path)
-            size = self._read_uncompressed_size(archive_path)
-            return [File(file.path, name, file.date, size)]
-        except (OSError, lzma.LZMAError, EOFError) as e:
-            logger.error(f"❌ Error reading xz file {archive_path}: {e}")
-            return []
-
-    def get_file_digests(self, file: File) -> dict[str, bytes] | None:
-        try:
-            with lzma.open(file.path / file.name, "rb") as stream:
-                digest = _sha256_stream(stream)
-            return {self._default_name(file.path / file.name): digest}
-        except (OSError, lzma.LZMAError, EOFError):
-            return None
+class Bzip2Archive(_StreamArchive):
+    _label = "bzip2"
+    _suffixes = (".bz2", ".bz")
+    _errors = (OSError, EOFError)
 
     @staticmethod
-    def _default_name(archive_path: Path) -> str:
-        name = archive_path.name
-        if name.lower().endswith(".xz"):
-            return name[:-3]
-        return name
+    def _open(archive_path: Path):
+        return bz2.open(archive_path, "rb")
+
+
+class XzArchive(_StreamArchive):
+    _label = "xz"
+    _suffixes = (".xz",)
+    _errors = (OSError, lzma.LZMAError, EOFError)
 
     @staticmethod
-    def _read_uncompressed_size(archive_path: Path) -> int:
-        with lzma.open(archive_path, "rb") as handle:
-            size = 0
-            while True:
-                chunk = handle.read(1024 * 1024)
-                if not chunk:
-                    break
-                size += len(chunk)
-            return size
+    def _open(archive_path: Path):
+        return lzma.open(archive_path, "rb")
 
 
 def _read_tar_digests(file: File, mode: str) -> dict[str, bytes] | None:
@@ -461,14 +415,14 @@ def _read_tar_digests(file: File, mode: str) -> dict[str, bytes] | None:
         return None
 
 
-class TarGzArchive(CompressedArchive):
-    def __init__(self):
-        pass
+class _TarArchive(CompressedArchive):
+    _mode: str
+    _label: str
 
     def get_files(self, file: File) -> list[File]:
         archive_path = file.path / file.name
         try:
-            with tarfile.open(archive_path, mode="r:gz") as tarf:
+            with tarfile.open(archive_path, mode=self._mode) as tarf:
                 files: list[File] = []
                 for member in tarf.getmembers():
                     name = member.name
@@ -484,71 +438,26 @@ class TarGzArchive(CompressedArchive):
                     )
                 return files
         except (tarfile.TarError, OSError) as e:
-            logger.error(f"❌ Error reading tar.gz file {archive_path}: {e}")
+            logger.error(f"❌ Error reading {self._label} file {archive_path}: {e}")
             return []
 
     def get_file_digests(self, file: File) -> dict[str, bytes] | None:
-        return _read_tar_digests(file, "r:gz")
+        return _read_tar_digests(file, self._mode)
 
 
-class TarBz2Archive(CompressedArchive):
-    def __init__(self):
-        pass
-
-    def get_files(self, file: File) -> list[File]:
-        archive_path = file.path / file.name
-        try:
-            with tarfile.open(archive_path, mode="r:bz2") as tarf:
-                files: list[File] = []
-                for member in tarf.getmembers():
-                    name = member.name
-                    if member.isdir() and not name.endswith("/"):
-                        name = name + "/"
-                    files.append(
-                        File(
-                            file.path,
-                            name,
-                            member.mtime,
-                            member.size,
-                        )
-                    )
-                return files
-        except (tarfile.TarError, OSError) as e:
-            logger.error(f"❌ Error reading tar.bz2 file {archive_path}: {e}")
-            return []
-
-    def get_file_digests(self, file: File) -> dict[str, bytes] | None:
-        return _read_tar_digests(file, "r:bz2")
+class TarGzArchive(_TarArchive):
+    _mode = "r:gz"
+    _label = "tar.gz"
 
 
-class TarXzArchive(CompressedArchive):
-    def __init__(self):
-        pass
+class TarBz2Archive(_TarArchive):
+    _mode = "r:bz2"
+    _label = "tar.bz2"
 
-    def get_files(self, file: File) -> list[File]:
-        archive_path = file.path / file.name
-        try:
-            with tarfile.open(archive_path, mode="r:xz") as tarf:
-                files: list[File] = []
-                for member in tarf.getmembers():
-                    name = member.name
-                    if member.isdir() and not name.endswith("/"):
-                        name = name + "/"
-                    files.append(
-                        File(
-                            file.path,
-                            name,
-                            member.mtime,
-                            member.size,
-                        )
-                    )
-                return files
-        except (tarfile.TarError, OSError) as e:
-            logger.error(f"❌ Error reading tar.xz file {archive_path}: {e}")
-            return []
 
-    def get_file_digests(self, file: File) -> dict[str, bytes] | None:
-        return _read_tar_digests(file, "r:xz")
+class TarXzArchive(_TarArchive):
+    _mode = "r:xz"
+    _label = "tar.xz"
 
 
 # Chain of Responsibility Pattern Implementation

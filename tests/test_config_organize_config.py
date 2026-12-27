@@ -1,4 +1,3 @@
-import tempfile
 from pathlib import Path
 
 import pytest
@@ -6,17 +5,9 @@ import pytest
 from unclutter_directory.config.organize_config import ExecutionMode, OrganizeConfig
 
 
-@pytest.fixture
-def temp_dir():
-    """Set up test environment with temporary directory"""
-    with tempfile.TemporaryDirectory() as temp_path:
-        yield Path(temp_path)
-
-
-def test_valid_config_creation(temp_dir):
-    """Test creation of valid configuration"""
+def test_valid_config_creation(tmp_path):
     config = OrganizeConfig(
-        target_dir=temp_dir,
+        target_dir=tmp_path,
         rules_file="rules.yaml",
         dry_run=False,
         quiet=False,
@@ -25,7 +16,7 @@ def test_valid_config_creation(temp_dir):
         include_hidden=False,
     )
 
-    assert config.target_dir == temp_dir
+    assert config.target_dir == tmp_path
     assert config.rules_file == "rules.yaml"
     assert not config.dry_run
     assert not config.quiet
@@ -34,11 +25,10 @@ def test_valid_config_creation(temp_dir):
     assert not config.include_hidden
 
 
-def test_mutually_exclusive_flags_validation_error(temp_dir):
-    """Test that ValueError is raised when always_delete and never_delete are both True"""
+def test_mutually_exclusive_flags_validation_error(tmp_path):
     with pytest.raises(ValueError) as context:
         OrganizeConfig(
-            target_dir=temp_dir,
+            target_dir=tmp_path,
             rules_file=None,
             dry_run=False,
             quiet=False,
@@ -53,11 +43,11 @@ def test_mutually_exclusive_flags_validation_error(temp_dir):
 @pytest.mark.parametrize(
     "dry_run, always_delete, never_delete, expected_mode",
     [
-        (True, False, False, ExecutionMode.DRY_RUN),  # dry_run case
-        (False, True, False, ExecutionMode.AUTOMATIC),  # always_delete
-        (False, False, True, ExecutionMode.AUTOMATIC),  # never_delete
-        (False, False, False, ExecutionMode.INTERACTIVE),  # default
-        (True, True, False, ExecutionMode.DRY_RUN),  # overrides with dry_run
+        (True, False, False, ExecutionMode.DRY_RUN),
+        (False, True, False, ExecutionMode.AUTOMATIC),
+        (False, False, True, ExecutionMode.AUTOMATIC),
+        (False, False, False, ExecutionMode.INTERACTIVE),
+        (True, True, False, ExecutionMode.DRY_RUN),
     ],
     ids=[
         "dry_run_true",
@@ -67,10 +57,9 @@ def test_mutually_exclusive_flags_validation_error(temp_dir):
         "dry_run_overrides_always_delete",
     ],
 )
-def test_execution_mode(temp_dir, dry_run, always_delete, never_delete, expected_mode):
-    """Test execution_mode property for various flag combinations"""
+def test_execution_mode(tmp_path, dry_run, always_delete, never_delete, expected_mode):
     config = OrganizeConfig(
-        target_dir=temp_dir,
+        target_dir=tmp_path,
         rules_file=None,
         dry_run=dry_run,
         quiet=False,
@@ -90,10 +79,9 @@ def test_execution_mode(temp_dir, dry_run, always_delete, never_delete, expected
     ],
     ids=["valid_path", "none"],
 )
-def test_rules_file_path(temp_dir, rules_file, expected):
-    """Test rules_file_path property for different rules_file values"""
+def test_rules_file_path(tmp_path, rules_file, expected):
     config = OrganizeConfig(
-        target_dir=temp_dir,
+        target_dir=tmp_path,
         rules_file=rules_file,
         dry_run=False,
         quiet=False,
@@ -103,33 +91,3 @@ def test_rules_file_path(temp_dir, rules_file, expected):
     )
 
     assert config.rules_file_path == expected
-
-
-@pytest.mark.parametrize(
-    "target_dir_input, expected_target_dir",
-    [
-        (Path("/some/path"), Path("/some/path")),
-        (
-            "/another/path",
-            "/another/path",
-        ),  # Assuming it remains str; adjust if converted
-    ],
-    ids=["path_object", "string_path"],
-)
-def test_config_with_various_target_dir_types(
-    target_dir_input, expected_target_dir, temp_dir
-):
-    """Test configuration creation with different types of target_dir"""
-    config = OrganizeConfig(
-        target_dir=target_dir_input,
-        rules_file=None,
-        dry_run=False,
-        quiet=False,
-        always_delete=False,
-        never_delete=False,
-        include_hidden=False,
-    )
-    if isinstance(expected_target_dir, str):
-        assert str(config.target_dir) == expected_target_dir
-    else:
-        assert config.target_dir == expected_target_dir

@@ -15,12 +15,11 @@ Basic usage:
     matcher = FileMatcher(rules)
 """
 
-try:
-    from importlib.metadata import version
+from importlib.metadata import PackageNotFoundError, version
 
+try:
     __version__ = version("unclutter-directory")
-except ImportError:
-    # Fallback for pre-3.8 and development
+except PackageNotFoundError:
     __version__ = "unknown"
 
 from .cli import cli

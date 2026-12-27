@@ -12,10 +12,7 @@ logger = get_logger()
 
 
 class FileProcessor:
-    """
-    Processes individual files according to matched rules.
-    Coordinates between FileMatcher, ExecutionStrategy, and ActionExecutor.
-    """
+    """Process files according to matched rules and confirmation settings."""
 
     def __init__(
         self,
@@ -23,43 +20,22 @@ class FileProcessor:
         confirmation_handler: ConfirmationHandler,
         config: OrganizeConfig,
     ):
-        """
-        Initialize file processor
-        Args:
-            matcher: FileMatcher instance for rule matching
-            confirmation_handler: Handler for determining execution behavior
-            config: OrganizeConfig instance
-        """
         self.matcher = matcher
         self.confirmation_handler = confirmation_handler
         self.config = config
         self._cleaner = UnpackedDirectoryCleaner(config)
 
     def process_file(self, file_path: Path, target_dir: Path) -> bool:
-        """
-        Process a single file according to matching rules
-
-        Args:
-            file_path: Path to file to process
-            target_dir: Base directory for relative path calculations
-
-        Returns:
-            True if the action ran or was planned in a dry run, False if skipped.
-        """
-        # Convert to File object for matching
+        """Process a single file according to matching rules."""
         file_obj = File.from_path(file_path)
 
-        # Find matching rule
         rule = self.matcher.match(file_obj)
         if not rule:
             return False
 
-        # Extract action information
         action = rule.get("action", {})
         action_type = action.get("type")
 
-        # Log the match (handler will log in dry-run/interactive modes)
-        # Determine if we should execute the action using the confirmation handler
         context_info = str(file_path)
         cache_key = str(id(rule))
 
@@ -68,7 +44,6 @@ class FileProcessor:
                 "Do you want to delete {context}? [Y(es)/N(o)/A(ll)/Never]: "
             )
         else:
-            # For non-delete actions, use an empty prompt (handler returns True automatically)
             prompt_template = ""
 
         should_execute = self.confirmation_handler.should_execute(
@@ -93,16 +68,7 @@ class FileProcessor:
         return action_type == "delete" or final_path is not None
 
     def process_files(self, file_paths: list[Path], target_dir: Path) -> dict[str, int]:
-        """
-        Process multiple files and return statistics
-
-        Args:
-            file_paths: List of file paths to process
-            target_dir: Base directory for relative path calculations
-
-        Returns:
-            Dictionary with processing statistics
-        """
+        """Process multiple files and return statistics."""
         stats = {
             "total_files": len(file_paths),
             "processed_files": 0,

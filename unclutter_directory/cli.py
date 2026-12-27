@@ -53,7 +53,6 @@ def organize(
     If no rules file is specified, looks for .unclutter_rules.yaml in the target directory.
     """
     try:
-        # Create configuration
         config = OrganizeConfig(
             target_dir=target_dir,
             rules_file=rules_file,
@@ -64,7 +63,6 @@ def organize(
             include_hidden=include_hidden,
         )
 
-        # Execute organize command
         command = OrganizeCommand(config)
         command.execute()
 
@@ -86,7 +84,6 @@ def validate(rules_file: str) -> None:
     """
     setup_logging(quiet=False)
     try:
-        # Create minimal config for validation
         config = OrganizeConfig(
             target_dir=Path.cwd(),  # Dummy directory for validation
             rules_file=rules_file,
@@ -97,7 +94,6 @@ def validate(rules_file: str) -> None:
             include_hidden=False,
         )
 
-        # Validate using rules validator
         validator = RulesFileValidator()
         errors = validator.validate(config)
 
@@ -152,12 +148,6 @@ def delete_unpacked(
     By default, runs in interactive mode.
     """
     try:
-        # Validate conflicting options
-        if always_delete and never_delete:
-            logger.error("--always-delete and --never-delete are mutually exclusive")
-            sys.exit(1)
-
-        # Create configuration
         config = DeleteUnpackedConfig(
             target_dir=target_dir,
             always_delete=always_delete,
@@ -166,19 +156,12 @@ def delete_unpacked(
             quiet=quiet,
         )
 
-        # Execute check duplicates command
         command = DeleteUnpackedCommand(config)
         command.execute()
 
     except ValueError as e:
         logger.error(f"Configuration error: {e}")
         sys.exit(1)
-    except KeyboardInterrupt:
-        logger.info("\nOperation cancelled by user")
     except Exception as e:
         logger.error(f"Unexpected error: {e}")
         sys.exit(1)
-
-
-if __name__ == "__main__":
-    cli()

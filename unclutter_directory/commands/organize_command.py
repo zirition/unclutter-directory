@@ -16,12 +16,6 @@ class OrganizeCommand:
     """
 
     def __init__(self, config: OrganizeConfig):
-        """
-        Initialize organize command
-
-        Args:
-            config: Configuration for the organize operation
-        """
         self.config = config
         self.validation_chain = ValidationChain()
         self.factory = ComponentFactory()
@@ -59,38 +53,32 @@ class OrganizeCommand:
     def _process_files(self) -> None:
         """Process all files in target directory"""
         try:
-            # Create components using factory
             collector = self.factory.create_file_collector(self.config)
             matcher = self.factory.create_file_matcher(self.config)
             confirmation_handler = self.factory.create_confirmation_handler(self.config)
 
-            # Collect files to process
             files = collector.collect(self.config.target_dir)
 
             # Filter out the rules file, even when its configured path is relative.
             rules_file_path = self.config.rules_file_path
             protected_file_identity = None
             protected_directory_identities = set()
-            if rules_file_path is not None:
+            try:
+                rules_stat = rules_file_path.stat()
+                protected_file_identity = (rules_stat.st_dev, rules_stat.st_ino)
+            except OSError:
+                pass
+            for parent in rules_file_path.parents:
                 try:
-                    rules_stat = rules_file_path.stat()
-                    protected_file_identity = (rules_stat.st_dev, rules_stat.st_ino)
+                    parent_stat = parent.stat()
+                    protected_directory_identities.add(
+                        (parent_stat.st_dev, parent_stat.st_ino)
+                    )
                 except OSError:
-                    pass
-                for parent in rules_file_path.parents:
-                    try:
-                        parent_stat = parent.stat()
-                        protected_directory_identities.add(
-                            (parent_stat.st_dev, parent_stat.st_ino)
-                        )
-                    except OSError:
-                        continue
+                    continue
 
             filtered_files = []
             for file_path in files:
-                if rules_file_path is None:
-                    filtered_files.append(file_path)
-                    continue
                 if file_path == rules_file_path:
                     continue
 
@@ -117,11 +105,9 @@ class OrganizeCommand:
                 logger.info("No files found to process")
                 return
 
-            # Process files
             processor = FileProcessor(matcher, confirmation_handler, self.config)
             stats = processor.process_files(files, self.config.target_dir)
 
-            # Log summary statistics
             self._log_processing_summary(stats)
 
         except Exception as e:
