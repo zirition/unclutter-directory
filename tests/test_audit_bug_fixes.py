@@ -58,6 +58,7 @@ def test_setup_logging_updates_level_and_routes_streams(capsys):
     assert "visible error" in captured.err
 
     setup_logging(quiet=True)
+    assert log.level >= 40  # logging.ERROR
     log.info("suppressed info")
     log.error("still visible error")
     captured = capsys.readouterr()

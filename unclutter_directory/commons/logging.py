@@ -33,7 +33,7 @@ def setup_logging(quiet: bool = False):
 
     logger.addHandler(stdout_handler)
     logger.addHandler(stderr_handler)
-    logger.setLevel(logging.DEBUG)
+    logger.setLevel(level)
 
 
 def get_logger():
