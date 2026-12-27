@@ -293,9 +293,11 @@ class GzipArchive(CompressedArchive):
             with archive_path.open("rb") as header:
                 if header.read(2) != b"\x1f\x8b":
                     return None
+            embedded_name, _ = self._read_header_name_and_mtime(archive_path)
+            member_name = embedded_name or self._default_name(archive_path)
             with gzip.open(archive_path, "rb") as stream:
                 digest = _sha256_stream(stream)
-            return {self._default_name(archive_path): digest}
+            return {member_name: digest}
         except OSError:
             return None
 

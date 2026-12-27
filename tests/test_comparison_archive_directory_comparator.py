@@ -2,6 +2,7 @@
 Tests for ArchiveDirectoryComparator.
 """
 
+import gzip
 import tempfile
 import zipfile
 from pathlib import Path
@@ -27,6 +28,25 @@ def test_no_duplicates_found(comparator_and_root):
     # Create empty directory
     result = comparator.find_potential_duplicates(root)
     assert len(result) == 0
+
+
+def test_gzip_with_embedded_name_matches_renamed_archive(comparator_and_root):
+    comparator, root = comparator_and_root
+    directory = root / "renamed"
+    directory.mkdir()
+    content = b"gzip content"
+    (directory / "original.txt").write_bytes(content)
+
+    archive_path = root / "renamed.gz"
+    with (
+        archive_path.open("wb") as raw,
+        gzip.GzipFile(filename="original.txt", mode="wb", fileobj=raw) as archive,
+    ):
+        archive.write(content)
+
+    result = comparator.compare_archive_and_directory(archive_path, directory)
+
+    assert result.identical
 
 
 @pytest.mark.parametrize("extension", [".zip", ".7z"])
