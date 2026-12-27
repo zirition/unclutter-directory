@@ -4,6 +4,23 @@ from unclutter_directory.commons.parsers import parse_size, parse_time
 from unclutter_directory.commons.validations import validate_rules_file
 
 
+@pytest.mark.parametrize("condition", ["end", "regex", "larger", "older"])
+def test_validate_rules_rejects_non_string_conditions(condition):
+    errors = validate_rules_file(
+        [{"conditions": {condition: 123}, "action": {"type": "delete"}}]
+    )
+    assert errors == [f"Rule #1: Condition '{condition}' must be a string"]
+
+
+@pytest.mark.parametrize("invalid_type", [["delete"], {"name": "delete"}])
+def test_validate_rules_rejects_unhashable_action_types(invalid_type):
+    errors = validate_rules_file(
+        [{"conditions": {"end": ".tmp"}, "action": {"type": invalid_type}}]
+    )
+    assert len(errors) == 1
+    assert "Invalid action type" in errors[0]
+
+
 @pytest.mark.parametrize(
     "input_str, expected",
     [

@@ -1,3 +1,4 @@
+import tarfile
 import tempfile
 import textwrap
 from pathlib import Path
@@ -213,7 +214,7 @@ def test_process_files_successful_processing(
             0,
             [
                 "Dry run completed: 8/10 files would be processed",
-                "  • 2 files skipped (no matching rules)",
+                "  • 2 files skipped",
             ],
             None,
         ),
@@ -223,7 +224,7 @@ def test_process_files_successful_processing(
             1,
             [
                 "Processing completed: 7/10 files processed",
-                "  • 2 files skipped (no matching rules)",
+                "  • 2 files skipped",
             ],
             "  • 1 files had errors during processing",
         ),
@@ -398,6 +399,60 @@ def test_organize_preserves_directory_containing_rules_file(tmp_path):
     assert result.exit_code == 0, result.output
     assert rules_dir.is_dir()
     assert rules_file.is_file()
+
+
+@pytest.mark.parametrize(
+    ("answer", "keep_directories"), [("a", False), ("never", True)]
+)
+def test_organize_reuses_tar_cleanup_confirmation(tmp_path, answer, keep_directories):
+    rules = tmp_path / "rules.yaml"
+    rules.write_text(
+        "- conditions: {end: .tar.gz}\n"
+        "  action: {type: move, target: archives}\n"
+        "  delete_unpacked_on_match: true\n"
+    )
+    for name in ("first", "second"):
+        directory = tmp_path / name
+        directory.mkdir()
+        (directory / "file.txt").write_text(name)
+        with tarfile.open(tmp_path / f"{name}.tar.gz", "w:gz") as archive:
+            archive.add(directory, arcname=name)
+
+    result = CliRunner().invoke(
+        cli, ["organize", str(tmp_path), str(rules)], input=f"{answer}\n"
+    )
+
+    assert result.exit_code == 0, result.output
+    assert result.output.count("Delete duplicate directory") == 1
+    for name in ("first", "second"):
+        assert (tmp_path / "archives" / f"{name}.tar.gz").is_file()
+        assert (tmp_path / name).exists() is keep_directories
+
+
+def test_organize_counts_failed_action_separately_from_successful_delete(
+    tmp_path, caplog
+):
+    (tmp_path / "failed.txt").touch()
+    (tmp_path / "deleted.log").touch()
+    (tmp_path / "blocked").touch()
+    rules = tmp_path / "rules.yaml"
+    rules.write_text(
+        "- conditions: {end: .txt}\n"
+        "  action: {type: move, target: blocked}\n"
+        "- conditions: {end: .log}\n"
+        "  action: {type: delete}\n"
+    )
+    caplog.set_level("INFO")
+
+    result = CliRunner().invoke(
+        cli, ["organize", str(tmp_path), str(rules), "--always-delete"]
+    )
+
+    assert result.exit_code == 0, result.output
+    assert "Processing completed: 1/3 files processed" in caplog.text
+    assert "1 files had errors during processing" in caplog.text
+    assert (tmp_path / "failed.txt").is_file()
+    assert not (tmp_path / "deleted.log").exists()
 
 
 def test_organize_with_delete_unpacked_always_delete(temp_path, caplog):

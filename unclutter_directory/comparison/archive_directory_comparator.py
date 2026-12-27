@@ -154,7 +154,7 @@ class ArchiveDirectoryComparator:
                     archive_file = File.from_path(file_path)
                     if get_archive_manager(archive_file):
                         # Extract directory name (remove extension)
-                        dir_name = file_path.stem
+                        dir_name = self.get_expected_dir_name(file_path)
 
                         # Check if corresponding directory exists
                         expected_dir_path = file_path.parent / dir_name
@@ -255,7 +255,7 @@ class ArchiveDirectoryComparator:
                 )
 
             # Extract and normalize the expected directory name from the archive filename
-            expected_dir_name = self._get_expected_dir_name(archive_path)
+            expected_dir_name = self.get_expected_dir_name(archive_path)
 
             # Process archive files to normalize paths and strip directory prefix
             processed_archive_files = []
@@ -379,22 +379,12 @@ class ArchiveDirectoryComparator:
         return get_archive_manager(archive_file)
 
     @staticmethod
-    def _get_expected_dir_name(archive_path: Path) -> str:
-        lower_name = archive_path.name.lower()
-        if lower_name.endswith(".tar.gz"):
-            return archive_path.name[: -len(".tar.gz")]
-        if lower_name.endswith(".tgz"):
-            return archive_path.name[: -len(".tgz")]
-        if lower_name.endswith(".tar.bz2"):
-            return archive_path.name[: -len(".tar.bz2")]
-        if lower_name.endswith(".tbz2"):
-            return archive_path.name[: -len(".tbz2")]
-        if lower_name.endswith(".tbz"):
-            return archive_path.name[: -len(".tbz")]
-        if lower_name.endswith(".tar.xz"):
-            return archive_path.name[: -len(".tar.xz")]
-        if lower_name.endswith(".txz"):
-            return archive_path.name[: -len(".txz")]
+    def get_expected_dir_name(archive_path: Path) -> str:
+        """Return the directory name associated with an archive."""
+        name = archive_path.name
+        for suffix in (".tar.gz", ".tar.bz2", ".tar.xz"):
+            if len(name) > len(suffix) and name.lower().endswith(suffix):
+                return name[: -len(suffix)]
         return archive_path.stem
 
     def _compare_file_structures(

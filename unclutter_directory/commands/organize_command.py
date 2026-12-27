@@ -143,6 +143,6 @@ class OrganizeCommand:
             logger.info(f"Processing completed: {processed}/{total} files processed")
 
         if skipped > 0:
-            logger.info(f"  • {skipped} files skipped (no matching rules)")
+            logger.info(f"  • {skipped} files skipped")
         if errors > 0:
             logger.warning(f"  • {errors} files had errors during processing")

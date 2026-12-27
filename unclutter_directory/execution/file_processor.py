@@ -6,6 +6,7 @@ from ..entities.file import File
 from ..execution.confirmation import ConfirmationHandler
 from ..file_operations.file_matcher import FileMatcher
 from .action_executor import ActionExecutor
+from .unpacked_directory_cleaner import UnpackedDirectoryCleaner
 
 logger = get_logger()
 
@@ -32,6 +33,7 @@ class FileProcessor:
         self.matcher = matcher
         self.confirmation_handler = confirmation_handler
         self.config = config
+        self._cleaner = UnpackedDirectoryCleaner(config)
 
     def process_file(self, file_path: Path, target_dir: Path) -> bool:
         """
@@ -42,7 +44,7 @@ class FileProcessor:
             target_dir: Base directory for relative path calculations
 
         Returns:
-            True if file was processed (rule matched), False otherwise
+            True if the action ran or was planned in a dry run, False if skipped.
         """
         # Convert to File object for matching
         file_obj = File.from_path(file_path)
@@ -76,12 +78,19 @@ class FileProcessor:
             action_type=action_type,
         )
 
-        # Execute action if determined
-        if should_execute:
-            executor = ActionExecutor(action, strategy_factory=None)
-            executor.execute_action(file_path, target_dir, rule, self.config)
+        if not should_execute:
+            return self.config.dry_run
 
-        return True
+        executor = ActionExecutor(action)
+        final_path = executor.execute_action(
+            file_path,
+            target_dir,
+            rule,
+            self.config,
+            cleaner=self._cleaner,
+            raise_on_error=True,
+        )
+        return action_type == "delete" or final_path is not None
 
     def process_files(self, file_paths: list[Path], target_dir: Path) -> dict[str, int]:
         """
@@ -110,7 +119,5 @@ class FileProcessor:
             except Exception as e:
                 stats["errors"] += 1
                 logger.error(f"❌ Error processing {file_path}: {e}")
-                # Let ActionExecutor handle error logging
-                continue
 
         return stats

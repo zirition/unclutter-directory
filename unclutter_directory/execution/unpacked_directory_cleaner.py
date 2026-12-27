@@ -8,6 +8,7 @@ from pathlib import Path
 from ..commons import get_logger
 from ..comparison import ArchiveDirectoryComparator
 from ..config.organize_config import OrganizeConfig
+from .confirmation import ConfirmationHandler
 
 logger = get_logger()
 
@@ -26,6 +27,7 @@ class UnpackedDirectoryCleaner:
         self.comparator = ArchiveDirectoryComparator(
             include_hidden=config.include_hidden
         )
+        self._confirmation_handler: ConfirmationHandler | None = None
 
     def clean(self, original_archive_path: Path, final_archive_path: Path) -> None:
         """
@@ -38,7 +40,9 @@ class UnpackedDirectoryCleaner:
         logger.info(
             f"Checking for unpacked directory to clean for archive: {final_archive_path}"
         )
-        expected_dir_path = original_archive_path.parent / original_archive_path.stem
+        expected_dir_path = original_archive_path.with_name(
+            self.comparator.get_expected_dir_name(original_archive_path)
+        )
 
         if not expected_dir_path.exists():
             logger.debug(f"Unpacked directory not found: {expected_dir_path}")
@@ -67,10 +71,12 @@ class UnpackedDirectoryCleaner:
             "Archive and directory are identical. Checking deletion strategy..."
         )
 
-        # Create confirmation handler locally to avoid circular imports
-        from ..factories.component_factory import ComponentFactory
+        if self._confirmation_handler is None:
+            from ..factories.component_factory import ComponentFactory
 
-        confirmation_handler = ComponentFactory.create_confirmation_handler(self.config)
+            self._confirmation_handler = ComponentFactory.create_confirmation_handler(
+                self.config
+            )
 
         # Use confirmation handler to decide whether to delete
         context_info = f"directory '{expected_dir_path.name}' (identical to '{final_archive_path.name}')"
@@ -79,7 +85,7 @@ class UnpackedDirectoryCleaner:
         )
         cache_key = str(expected_dir_path.parent)
 
-        if confirmation_handler.should_execute(
+        if self._confirmation_handler.should_execute(
             context_info=context_info,
             prompt_template=prompt_template,
             cache_key=cache_key,

@@ -3,6 +3,7 @@ Tests for ArchiveDirectoryComparator.
 """
 
 import gzip
+import tarfile
 import tempfile
 import zipfile
 from pathlib import Path
@@ -28,6 +29,27 @@ def test_no_duplicates_found(comparator_and_root):
     # Create empty directory
     result = comparator.find_potential_duplicates(root)
     assert len(result) == 0
+
+
+@pytest.mark.parametrize(
+    ("suffix", "mode"),
+    [
+        (".tar.gz", "w:gz"),
+        (".tar.bz2", "w:bz2"),
+        (".tar.xz", "w:xz"),
+    ],
+)
+def test_find_duplicate_with_compound_tar_extension(comparator_and_root, suffix, mode):
+    comparator, root = comparator_and_root
+    directory = root / "example"
+    directory.mkdir()
+    (directory / "file.txt").write_text("content")
+    archive_path = root / f"example{suffix}"
+    with tarfile.open(archive_path, mode) as archive:
+        archive.add(directory, arcname=directory.name)
+
+    assert comparator.find_potential_duplicates(root) == [(archive_path, directory)]
+    assert comparator.compare_archive_and_directory(archive_path, directory).identical
 
 
 def test_gzip_with_embedded_name_matches_renamed_archive(comparator_and_root):
