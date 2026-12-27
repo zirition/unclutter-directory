@@ -112,7 +112,7 @@ def _validate_action(rule_num: int, action: dict[str, Any], rule: dict) -> list[
 
     if not action_type:
         errors.append(f"Rule {rule_id}: Action missing required 'type' field")
-    elif action_type not in VALID_ACTIONS:
+    elif not isinstance(action_type, str) or action_type not in VALID_ACTIONS:
         errors.append(
             f"Rule {rule_id}: Invalid action type '{action_type}' - valid options: {', '.join(VALID_ACTIONS)}"
         )
@@ -237,6 +237,9 @@ def validate_rules_file(rules: list) -> list[str]:
                 errors.append(
                     f"Rule {rule_id}: Condition '{key}' cannot have empty value"
                 )
+                continue
+            if not isinstance(value, str):
+                errors.append(f"Rule {rule_id}: Condition '{key}' must be a string")
                 continue
 
             errors.extend(_validate_condition(rule_num, key, value, rule))

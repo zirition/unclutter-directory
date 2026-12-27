@@ -72,7 +72,14 @@ class ActionExecutor:
         return self.strategy_factory.get_available_actions()
 
     def execute_action(
-        self, file_path: Path, parent_path: Path, rule: Rule, config: OrganizeConfig
+        self,
+        file_path: Path,
+        parent_path: Path,
+        rule: Rule,
+        config: OrganizeConfig,
+        *,
+        cleaner: UnpackedDirectoryCleaner | None = None,
+        raise_on_error: bool = False,
     ) -> Path | None:
         """Execute the configured action on a file with validation and error handling.
         Main entry point for performing file organization actions. Uses Strategy pattern
@@ -82,6 +89,8 @@ class ActionExecutor:
             parent_path (Path): Base directory path for target resolution and relative calculations
             rule (Rule): The rule that matched this file
             config (OrganizeConfig): Configuration for the organize command
+            cleaner: Optional cleaner shared by one organize run.
+            raise_on_error: Propagate execution errors so the caller can count them.
         Supported Actions:
             - move: Requires 'target' parameter, moves file to specified location
             - delete: No additional parameters required, removes file/directory
@@ -96,7 +105,10 @@ class ActionExecutor:
         target = self.action.get("target", "")
 
         # Validate action structure using centralized VALID_ACTIONS
-        if not action_type or action_type not in validations.VALID_ACTIONS:
+        if (
+            not isinstance(action_type, str)
+            or action_type not in validations.VALID_ACTIONS
+        ):
             logger.warning(f"Invalid action type for file {file_path}")
             return None
         if action_type in ["move", "compress"] and not target:
@@ -106,9 +118,10 @@ class ActionExecutor:
         # Create strategy instance
         strategy = self.strategy_factory.create_strategy(action_type, logger)
         if not strategy:
-            logger.warning(
-                f"Unsupported action type '{action_type}' for file {file_path}"
-            )
+            message = f"Unsupported action type '{action_type}' for file {file_path}"
+            if raise_on_error:
+                raise ValueError(message)
+            logger.warning(message)
             return None
 
         # Pre-execute cleanup check
@@ -124,7 +137,8 @@ class ActionExecutor:
                     logger.info(
                         f"Cleaning unpacked directory for preexisting archive {file_path}"
                     )
-                    cleaner = UnpackedDirectoryCleaner(config)
+                    if cleaner is None:
+                        cleaner = UnpackedDirectoryCleaner(config)
                     cleaner.clean(file_path, final_path)
                 except Exception as clean_e:
                     logger.error(
@@ -132,5 +146,7 @@ class ActionExecutor:
                     )
             return final_path
         except Exception as e:
+            if raise_on_error:
+                raise
             logger.error(f"❌ Unexpected error processing {file_path}: {e}")
             return None

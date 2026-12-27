@@ -307,11 +307,10 @@ class CompressStrategy(ActionStrategy):
         try:
             target_dir = self._get_target_directory(target, parent_path)
             if self._target_is_inside_source(file_path, target_dir):
-                self._logger.error(
+                raise ValueError(
                     "Refusing to compress a directory into itself or one of its descendants: "
                     f"{file_path} -> {target_dir}"
                 )
-                return None
             target_dir.mkdir(parents=True, exist_ok=True)
 
             # Generate ZIP filename
