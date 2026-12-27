@@ -4,7 +4,7 @@ from ..commons import get_logger, setup_logging
 from ..config.organize_config import OrganizeConfig
 from ..execution.file_processor import FileProcessor
 from ..factories.component_factory import ComponentFactory
-from ..validation.validation_chain import ValidationChain
+from ..validation import validate_organize_config
 
 logger = get_logger()
 
@@ -17,7 +17,6 @@ class OrganizeCommand:
 
     def __init__(self, config: OrganizeConfig):
         self.config = config
-        self.validation_chain = ValidationChain()
         self.factory = ComponentFactory()
 
     def execute(self) -> None:
@@ -28,7 +27,7 @@ class OrganizeCommand:
         3. Process files
         """
         try:
-            self._setup_logging()
+            setup_logging(self.config.quiet)
             self._validate_config()
             self._process_files()
         except KeyboardInterrupt:
@@ -37,13 +36,9 @@ class OrganizeCommand:
             logger.error(f"Unexpected error during organize operation: {e}")
             raise
 
-    def _setup_logging(self) -> None:
-        """Configure logging based on configuration"""
-        setup_logging(self.config.quiet)
-
     def _validate_config(self) -> None:
         """Validate configuration and exit if invalid"""
-        errors = self.validation_chain.validate(self.config)
+        errors = validate_organize_config(self.config)
         if errors:
             logger.error("Configuration validation failed:")
             for error in errors:
@@ -52,67 +47,59 @@ class OrganizeCommand:
 
     def _process_files(self) -> None:
         """Process all files in target directory"""
+        collector = self.factory.create_file_collector(self.config)
+        matcher = self.factory.create_file_matcher(self.config)
+        confirmation_handler = self.factory.create_confirmation_handler(self.config)
+
+        files = collector.collect(self.config.target_dir)
+
+        # Filter out the rules file, even when its configured path is relative.
+        rules_file_path = self.config.rules_file_path
+        protected_file_identity = None
+        protected_directory_identities = set()
         try:
-            collector = self.factory.create_file_collector(self.config)
-            matcher = self.factory.create_file_matcher(self.config)
-            confirmation_handler = self.factory.create_confirmation_handler(self.config)
-
-            files = collector.collect(self.config.target_dir)
-
-            # Filter out the rules file, even when its configured path is relative.
-            rules_file_path = self.config.rules_file_path
-            protected_file_identity = None
-            protected_directory_identities = set()
+            rules_stat = rules_file_path.stat()
+            protected_file_identity = (rules_stat.st_dev, rules_stat.st_ino)
+        except OSError:
+            pass
+        for parent in rules_file_path.parents:
             try:
-                rules_stat = rules_file_path.stat()
-                protected_file_identity = (rules_stat.st_dev, rules_stat.st_ino)
+                parent_stat = parent.stat()
+                protected_directory_identities.add(
+                    (parent_stat.st_dev, parent_stat.st_ino)
+                )
             except OSError:
-                pass
-            for parent in rules_file_path.parents:
-                try:
-                    parent_stat = parent.stat()
-                    protected_directory_identities.add(
-                        (parent_stat.st_dev, parent_stat.st_ino)
-                    )
-                except OSError:
-                    continue
+                continue
 
-            filtered_files = []
-            for file_path in files:
-                if file_path == rules_file_path:
-                    continue
+        filtered_files = []
+        for file_path in files:
+            if file_path == rules_file_path:
+                continue
 
-                try:
-                    file_stat = file_path.stat()
-                    file_identity = (file_stat.st_dev, file_stat.st_ino)
-                except OSError:
-                    filtered_files.append(file_path)
-                    continue
-
-                if file_identity == protected_file_identity:
-                    continue
-
-                if (
-                    file_path.is_dir()
-                    and file_identity in protected_directory_identities
-                ):
-                    continue
-
+            try:
+                file_stat = file_path.stat()
+                file_identity = (file_stat.st_dev, file_stat.st_ino)
+            except OSError:
                 filtered_files.append(file_path)
-            files = filtered_files
+                continue
 
-            if not files:
-                logger.info("No files found to process")
-                return
+            if file_identity == protected_file_identity:
+                continue
 
-            processor = FileProcessor(matcher, confirmation_handler, self.config)
-            stats = processor.process_files(files, self.config.target_dir)
+            if file_path.is_dir() and file_identity in protected_directory_identities:
+                continue
 
-            self._log_processing_summary(stats)
+            filtered_files.append(file_path)
+        files = filtered_files
 
-        except Exception as e:
-            logger.error(f"Error during file processing: {e}")
-            raise
+        if not files:
+            logger.info("No files found to process")
+            return
+
+        processor = FileProcessor(matcher, confirmation_handler, self.config)
+        stats = processor.process_files(files, self.config.target_dir)
+
+        self._log_processing_summary(stats)
 
     def _log_processing_summary(self, stats: dict[str, int]) -> None:
         """Log processing summary statistics"""

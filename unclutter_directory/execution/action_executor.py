@@ -23,11 +23,6 @@ class ActionExecutor:
         self.action = action
         self.strategy_factory = strategy_factory or ActionStrategyFactory()
 
-    @property
-    def supported_actions(self) -> list[str]:
-        """Return supported action types."""
-        return self.strategy_factory.get_available_actions()
-
     def execute_action(
         self,
         file_path: Path,

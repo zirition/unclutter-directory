@@ -1,18 +1,12 @@
 import os
 from pathlib import Path
 
-import yaml
-
-from ..commons import get_logger
 from ..commons.aliases import Rules
-from ..commons.validations import validate_rules_file
+from ..commons.validations import load_rules_yaml, validate_rules_file
 from ..config.organize_config import OrganizeConfig
-from .base import Validator
-
-logger = get_logger()
 
 
-class RulesFileValidator(Validator):
+class RulesFileValidator:
     """Validate rules file existence, format, and content."""
 
     def validate(self, config: OrganizeConfig) -> list[str]:
@@ -77,34 +71,4 @@ class RulesFileValidator(Validator):
 
     def _load_rules(self, rules_file: str) -> Rules | None:
         """Load rules from a UTF-8 YAML file."""
-        try:
-            with open(rules_file, encoding="utf-8") as f:
-                content = f.read()
-                if not content.strip():
-                    logger.error("Rules file is empty or contains only whitespace")
-                    return None
-
-                rules = yaml.safe_load(content)
-
-            if rules is None:
-                logger.error("Rules file is empty (None content)")
-                return None
-
-            if not isinstance(rules, list):
-                logger.error(
-                    f"Rules file must contain a list of rules, got {type(rules).__name__}: {rules}"
-                )
-                return None
-
-            if not rules:  # Empty list
-                logger.error("Rules file contains empty list")
-                return None
-
-            return rules
-
-        except yaml.YAMLError as e:
-            logger.error(f"YAML parsing error in rules file '{rules_file}': {e}")
-            return None
-        except UnicodeDecodeError as e:
-            logger.error(f"Encoding error reading rules file '{rules_file}': {e}")
-            return None
+        return load_rules_yaml(rules_file)

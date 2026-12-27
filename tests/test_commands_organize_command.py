@@ -10,7 +10,6 @@ from unclutter_directory.cli import cli
 from unclutter_directory.commands.organize_command import OrganizeCommand
 from unclutter_directory.config.organize_config import OrganizeConfig
 from unclutter_directory.factories.component_factory import ComponentFactory
-from unclutter_directory.validation.validation_chain import ValidationChain
 
 
 @pytest.fixture
@@ -44,38 +43,33 @@ def test_init(mock_config):
     command = OrganizeCommand(mock_config)
 
     assert command.config == mock_config
-    assert isinstance(command.validation_chain, ValidationChain)
     assert isinstance(command.factory, ComponentFactory)
 
 
-@patch("unclutter_directory.commands.organize_command.ValidationChain")
+@patch("unclutter_directory.commands.organize_command.validate_organize_config")
 @patch("unclutter_directory.commands.organize_command.sys.exit")
-def test_validate_config_no_errors(mock_exit, mock_validation_chain_cls, mock_config):
-    mock_validation_chain = Mock()
-    mock_validation_chain.validate.return_value = []
-    mock_validation_chain_cls.return_value = mock_validation_chain
+def test_validate_config_no_errors(mock_exit, mock_validate, mock_config):
+    mock_validate.return_value = []
 
     command = OrganizeCommand(mock_config)
     command._validate_config()
 
-    mock_validation_chain.validate.assert_called_once_with(mock_config)
+    mock_validate.assert_called_once_with(mock_config)
     mock_exit.assert_not_called()
 
 
 @patch("unclutter_directory.commands.organize_command.logger")
-@patch("unclutter_directory.commands.organize_command.ValidationChain")
+@patch("unclutter_directory.commands.organize_command.validate_organize_config")
 @patch("unclutter_directory.commands.organize_command.sys.exit")
 def test_validate_config_with_errors(
-    mock_exit, mock_validation_chain_cls, mock_logger, mock_config
+    mock_exit, mock_validate, mock_logger, mock_config
 ):
-    mock_validation_chain = Mock()
-    mock_validation_chain.validate.return_value = ["Error 1", "Error 2"]
-    mock_validation_chain_cls.return_value = mock_validation_chain
+    mock_validate.return_value = ["Error 1", "Error 2"]
 
     command = OrganizeCommand(mock_config)
     command._validate_config()
 
-    mock_validation_chain.validate.assert_called_once_with(mock_config)
+    mock_validate.assert_called_once_with(mock_config)
 
     expected_calls = [
         call("Configuration validation failed:"),
@@ -203,18 +197,19 @@ def test_log_processing_summary(
 
 
 @patch("unclutter_directory.commands.organize_command.logger")
-@patch.object(OrganizeCommand, "_setup_logging")
+@patch("unclutter_directory.commands.organize_command.setup_logging")
 def test_execute_keyboard_interrupt(mock_setup_logging, mock_logger, mock_config):
     command = OrganizeCommand(mock_config)
 
     with patch.object(command, "_validate_config", side_effect=KeyboardInterrupt()):
         command.execute()
 
+    mock_setup_logging.assert_called_once_with(mock_config.quiet)
     mock_logger.info.assert_called_once_with("\nOperation cancelled by user")
 
 
 @patch("unclutter_directory.commands.organize_command.logger")
-@patch.object(OrganizeCommand, "_setup_logging")
+@patch("unclutter_directory.commands.organize_command.setup_logging")
 def test_execute_generic_exception(mock_setup_logging, mock_logger, mock_config):
     command = OrganizeCommand(mock_config)
 
@@ -223,6 +218,7 @@ def test_execute_generic_exception(mock_setup_logging, mock_logger, mock_config)
         with pytest.raises(ValueError):
             command.execute()
 
+    mock_setup_logging.assert_called_once_with(mock_config.quiet)
     mock_logger.error.assert_called_once_with(
         f"Unexpected error during organize operation: {test_exception}"
     )
