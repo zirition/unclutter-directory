@@ -1,15 +1,4 @@
-"""Action Strategy Factory
-
-This module provides the factory for creating action strategy instances.
-It centralizes the creation logic and provides a clean interface for
-strategy instantiation and management.
-
-The factory pattern allows for:
-- Centralized strategy management
-- Easy addition of new strategies
-- Strategy discovery and enumeration
-- Consistent instance creation
-"""
+"""Factory for action strategies."""
 
 from ..commons import get_logger
 from .action_strategies import (
@@ -21,15 +10,7 @@ from .action_strategies import (
 
 
 class ActionStrategyFactory:
-    """Factory for creating and managing action strategy instances.
-
-    This factory provides a centralized way to create action strategies
-    based on action types. It maintains a registry of available strategies
-    and handles their instantiation with proper logging configuration.
-
-    Attributes:
-        _strategies: Dictionary mapping action types to strategy classes
-    """
+    """Create and manage action strategy instances."""
 
     _strategies: dict[str, type[ActionStrategy]] = {
         "move": MoveStrategy,
@@ -41,21 +22,7 @@ class ActionStrategyFactory:
     def create_strategy(
         cls, action_type: str, logger_instance=None
     ) -> ActionStrategy | None:
-        """Create a strategy instance for the specified action type.
-
-        Args:
-            action_type: Type of action ('move', 'delete', 'compress')
-            logger_instance: Logger instance to pass to strategy.
-                           Uses default logger if None
-
-        Returns:
-            ActionStrategy instance or None if action_type is not supported
-
-        Example:
-            >>> strategy = ActionStrategyFactory.create_strategy('move')
-            >>> if strategy:
-            ...     strategy.execute(file_path, parent_path, target)
-        """
+        """Create a strategy instance for the specified action type."""
         if logger_instance is None:
             logger_instance = get_logger()
 
@@ -67,54 +34,19 @@ class ActionStrategyFactory:
 
     @classmethod
     def get_available_actions(cls) -> list[str]:
-        """Get a list of all available action types.
-
-        Returns:
-            List of supported action type strings
-
-        Example:
-            >>> actions = ActionStrategyFactory.get_available_actions()
-            >>> print(actions)  # ['move', 'delete', 'compress']
-        """
+        """Return all registered action types."""
         return list(cls._strategies.keys())
 
     @classmethod
     def is_action_supported(cls, action_type: str) -> bool:
-        """Check if an action type is supported.
-
-        Args:
-            action_type: Action type to check
-
-        Returns:
-            True if action is supported, False otherwise
-
-        Example:
-            >>> ActionStrategyFactory.is_action_supported('move')  # True
-            >>> ActionStrategyFactory.is_action_supported('custom')  # False
-        """
+        """Return whether the action type is registered."""
         return action_type in cls._strategies
 
     @classmethod
     def register_strategy(
         cls, action_type: str, strategy_class: type[ActionStrategy]
     ) -> None:
-        """Register a new strategy for a specific action type.
-
-        This method allows runtime extension of available actions.
-
-        Args:
-            action_type: Action type identifier
-            strategy_class: Strategy class that implements ActionStrategy
-
-        Raises:
-            ValueError: If action_type already exists or strategy_class is invalid
-
-        Example:
-            >>> class CustomStrategy(ActionStrategy):
-            ...     def execute(self, file_path, parent_path, target): pass
-            ...     def validate(self, file_path, target): return True
-            >>> ActionStrategyFactory.register_strategy('custom', CustomStrategy)
-        """
+        """Register a strategy class for an action type."""
         if action_type in cls._strategies:
             raise ValueError(f"Action type '{action_type}' is already registered")
 
@@ -127,17 +59,7 @@ class ActionStrategyFactory:
 
     @classmethod
     def unregister_strategy(cls, action_type: str) -> bool:
-        """Unregister a strategy for a specific action type.
-
-        Args:
-            action_type: Action type to remove
-
-        Returns:
-            True if strategy was removed, False if it didn't exist
-
-        Example:
-            >>> ActionStrategyFactory.unregister_strategy('move')  # True
-        """
+        """Remove a strategy registration, returning whether it existed."""
         if action_type in cls._strategies:
             del cls._strategies[action_type]
             return True
@@ -145,25 +67,12 @@ class ActionStrategyFactory:
 
     @classmethod
     def get_strategy_class(cls, action_type: str) -> type[ActionStrategy] | None:
-        """Get the strategy class for a specific action type.
-
-        This is useful for introspection or advanced use cases.
-
-        Args:
-            action_type: Action type to look up
-
-        Returns:
-            Strategy class or None if not found
-        """
+        """Return the registered strategy class for an action type."""
         return cls._strategies.get(action_type)
 
     @classmethod
     def get_strategy_info(cls) -> dict[str, str]:
-        """Get information about all registered strategies.
-
-        Returns:
-            Dictionary mapping action types to strategy class names
-        """
+        """Return a mapping of action types to strategy class names."""
         return {
             action_type: strategy_class.__name__
             for action_type, strategy_class in cls._strategies.items()

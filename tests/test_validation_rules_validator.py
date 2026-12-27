@@ -1,6 +1,4 @@
 import os
-import tempfile
-from pathlib import Path
 from unittest.mock import patch
 
 import pytest
@@ -15,22 +13,10 @@ def validator():
 
 
 @pytest.fixture
-def temp_dir():
-    t = tempfile.TemporaryDirectory()
-    yield Path(t.name)
-    t.cleanup()
-
-
-@pytest.fixture
-def target_dir(temp_dir):
-    return temp_dir
-
-
-@pytest.fixture
-def make_config(target_dir):
+def make_config(tmp_path):
     def inner(rules_file=None):
         return OrganizeConfig(
-            target_dir=target_dir,
+            target_dir=tmp_path,
             rules_file=rules_file,
             dry_run=False,
             quiet=False,
@@ -44,7 +30,6 @@ def make_config(target_dir):
 
 def test_no_rules_file_and_no_default(make_config, validator):
     config = make_config(rules_file=None)
-    # No default file created
     errors = validator.validate(config)
     assert (
         "No rules file specified and no default .unclutter_rules.yaml found in target directory"
@@ -58,76 +43,57 @@ def test_rules_file_not_exist(make_config, validator):
     assert any("does not exist" in e for e in errors)
 
 
-def test_rules_file_is_directory(make_config, validator, target_dir):
-    # Test with a directory path
-    config = make_config(rules_file=str(target_dir))
+def test_rules_file_is_directory(make_config, validator, tmp_path):
+    config = make_config(rules_file=str(tmp_path))
     errors = validator.validate(config)
     assert any("not a regular file" in e for e in errors)
 
 
-def test_rules_file_too_large(make_config, validator):
-    # Create a temporary file larger than 10MB limit
-    with tempfile.NamedTemporaryFile(delete=False) as f:
-        f.write(b"0" * (11 * 1024 * 1024))  # 11MB
-        large_file_path = f.name
-    try:
-        config = make_config(rules_file=large_file_path)
-        errors = validator.validate(config)
-        assert any("too large" in e for e in errors)
-    finally:
-        Path(large_file_path).unlink(missing_ok=True)
+def test_rules_file_too_large(make_config, validator, tmp_path):
+    large_file = tmp_path / "large.yaml"
+    large_file.write_bytes(b"0" * (11 * 1024 * 1024))
+    config = make_config(rules_file=str(large_file))
+    errors = validator.validate(config)
+    assert any("too large" in e for e in errors)
 
 
-def test_rules_file_empty(make_config, validator):
-    # Create an empty temporary file
-    with tempfile.NamedTemporaryFile(delete=False) as f:
-        empty_file_path = f.name
-    try:
-        config = make_config(rules_file=empty_file_path)
-        errors = validator.validate(config)
-        assert any("empty" in e for e in errors)
-    finally:
-        Path(empty_file_path).unlink(missing_ok=True)
+def test_rules_file_empty(make_config, validator, tmp_path):
+    empty_file = tmp_path / "empty.yaml"
+    empty_file.touch()
+    config = make_config(rules_file=str(empty_file))
+    errors = validator.validate(config)
+    assert any("empty" in e for e in errors)
 
 
 @pytest.mark.skipif(
     hasattr(os, "geteuid") and os.geteuid() == 0,
     reason="Root can read files regardless of permissions",
 )
-def test_rules_file_not_readable(make_config, validator):
-    # Create a temporary file with no read permissions
-    with tempfile.NamedTemporaryFile(delete=False) as f:
-        f.write(b"some content")
-        no_read_file = f.name
-    os.chmod(no_read_file, 0o200)  # write only
-    try:
-        config = make_config(rules_file=no_read_file)
-        errors = validator.validate(config)
-        assert any("not readable" in e for e in errors)
-    finally:
-        os.chmod(no_read_file, 0o600)  # restore read permission to allow deletion
-        Path(no_read_file).unlink(missing_ok=True)
+def test_rules_file_not_readable(make_config, validator, tmp_path):
+    no_read_file = tmp_path / "no_read.yaml"
+    no_read_file.write_bytes(b"some content")
+    os.chmod(no_read_file, 0o200)
+    config = make_config(rules_file=str(no_read_file))
+    errors = validator.validate(config)
+    assert any("not readable" in e for e in errors)
 
 
-def test_load_rules_invalid_yaml(make_config, validator, target_dir):
-    # Create default file with invalid YAML content
-    default_file = target_dir / ".unclutter_rules.yaml"
+def test_load_rules_invalid_yaml(make_config, validator, tmp_path):
+    default_file = tmp_path / ".unclutter_rules.yaml"
     default_file.write_text("invalid: [unclosed")
-    config = make_config(rules_file=None)  # Will auto-detect default file
+    config = make_config(rules_file=None)
     errors = validator.validate(config)
     assert any("Failed to load rules" in e or "Unexpected error" in e for e in errors)
 
 
-def test_load_rules_empty_or_not_list(make_config, validator, target_dir):
-    # Test empty file with whitespace
+def test_load_rules_empty_or_not_list(make_config, validator, tmp_path):
     config = make_config(rules_file=None)
-    default_file = target_dir / ".unclutter_rules.yaml"
-    default_file.write_text("   ")  # whitespace only, triggers internal empty check
+    default_file = tmp_path / ".unclutter_rules.yaml"
+    default_file.write_text("   ")
     config.rules_file = str(default_file)
     errors = validator.validate(config)
     assert any("Failed to load rules" in e for e in errors)
 
-    # Test non-list content
     default_file.write_text("key: value")
     config.rules_file = str(default_file)
     errors = validator.validate(config)
@@ -136,10 +102,10 @@ def test_load_rules_empty_or_not_list(make_config, validator, target_dir):
 
 @patch("unclutter_directory.validation.rules_validator.validate_rules_file")
 def test_rules_file_with_validation_errors(
-    mock_validate_rules_file, make_config, validator, target_dir
+    mock_validate_rules_file, make_config, validator, tmp_path
 ):
     config = make_config(rules_file=None)
-    default_file = target_dir / ".unclutter_rules.yaml"
+    default_file = tmp_path / ".unclutter_rules.yaml"
     default_file.write_text(
         "- name: rule1\n  conditions:\n    larger: 10MB\n  action:\n    type: move\n    target: /dest"
     )
@@ -159,10 +125,8 @@ def test_rules_file_with_validation_errors(
         (ValueError("unexpected"), "Unexpected error validating rules file"),
     ],
 )
-def test_exceptions_handling(
-    make_config, validator, target_dir, exc, expected_substring
-):
-    rules_file = target_dir / "rules.yaml"
+def test_exceptions_handling(make_config, validator, tmp_path, exc, expected_substring):
+    rules_file = tmp_path / "rules.yaml"
     rules_file.write_text(
         "- name: rule1\n  conditions:\n    end: .tmp\n  action:\n    type: delete\n"
     )

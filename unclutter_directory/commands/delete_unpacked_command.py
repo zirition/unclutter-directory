@@ -17,12 +17,6 @@ class DeleteUnpackedCommand:
     """Command for checking and removing duplicate directories that match compressed files."""
 
     def __init__(self, config: DeleteUnpackedConfig):
-        """
-        Initialize delete-unpacked command.
-
-        Args:
-            config: Configuration for the delete-unpacked operation
-        """
         self.config = config
         self.comparator = ArchiveDirectoryComparator(
             include_hidden=config.include_hidden
@@ -42,7 +36,6 @@ class DeleteUnpackedCommand:
                 f"🔍 Scanning for uncompressed directories in {self.config.target_dir}"
             )
 
-            # Find potential archive-directory pairs
             potential_pairs = self.comparator.find_potential_duplicates(
                 self.config.target_dir
             )
@@ -55,7 +48,6 @@ class DeleteUnpackedCommand:
                 f"📦 Found {len(potential_pairs)} potential duplicates to check"
             )
 
-            # Compare each pair
             all_results = []
             deleted_count = 0
 
@@ -63,7 +55,6 @@ class DeleteUnpackedCommand:
                 logger.info(f"Comparing: {archive_path.name} ↔ {directory_path.name}")
 
                 try:
-                    # Compare archive and directory
                     result = self.comparator.compare_archive_and_directory(
                         archive_path, directory_path
                     )
@@ -78,7 +69,6 @@ class DeleteUnpackedCommand:
                 if result.identical:
                     logger.info("✅ Structures are identical")
 
-                    # Ask user if should delete the directory using confirmation handler
                     context_info = f"directory '{directory_path.name}' (identical to '{archive_path.name}')"
                     prompt_template = "Delete duplicate directory '{context}'? [Y(es)/N(o)/A(ll)/Never]: "
                     cache_key = str(directory_path.parent)
@@ -90,7 +80,6 @@ class DeleteUnpackedCommand:
                         action_type="delete",
                     ):
                         try:
-                            # Perform the deletion directly
                             shutil.rmtree(directory_path)
                             deleted_count += 1
                         except Exception as e:
@@ -101,21 +90,17 @@ class DeleteUnpackedCommand:
                         logger.info(f"⏭️  Skipping deletion of {directory_path.name}")
                 else:
                     logger.info("❌ Structures differ:")
-                    for diff in result.differences[:5]:  # Show first 5 differences
+                    for diff in result.differences[:5]:
                         logger.info(f"   • {diff}")
                     if len(result.differences) > 5:
                         logger.info(
                             f"   • ... and {len(result.differences) - 5} more differences"
                         )
 
-            # Print summary
             self._print_summary(all_results, deleted_count, len(potential_pairs))
 
         except KeyboardInterrupt:
             logger.info("\n⏹️  Operation cancelled by user")
-        except Exception as e:
-            logger.error(f"❌ Unexpected error during check-duplicates operation: {e}")
-            raise
 
     def _print_summary(
         self, results: list[ComparisonResult], deleted_count: int, total_pairs: int

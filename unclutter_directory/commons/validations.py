@@ -4,9 +4,6 @@ from typing import Any
 from unclutter_directory.commons.logging import logger
 from unclutter_directory.commons.parsers import parse_size, parse_time
 
-# Type aliases
-Rules = list[dict]
-# Constants for validation
 VALID_CONDITIONS = {
     "start",
     "end",
@@ -21,19 +18,7 @@ VALID_ACTIONS = {"move", "delete", "compress"}
 
 
 def _get_rule_identifier(rule_num: int, rule: dict) -> str:
-    """
-    Get rule identifier for error reporting.
-
-    Returns rule name if available and valid, otherwise returns rule number.
-
-    Args:
-        rule_num: Rule number (1-based index)
-        rule: Rule dictionary
-
-    Returns:
-        Rule identifier as string
-    """
-    # Check if rule is a dictionary before trying to access its properties
+    """Return the rule name when valid, otherwise its 1-based number."""
     if not isinstance(rule, dict):
         return f"#{rule_num}"
 
@@ -44,22 +29,7 @@ def _get_rule_identifier(rule_num: int, rule: dict) -> str:
 
 
 def _validate_condition(rule_num: int, key: str, value: str, rule: dict) -> list[str]:
-    """
-    Validate individual condition key-value pair.
-
-    Args:
-        rule_num: Rule number for error reporting
-        key: Condition name (start, end, contain, regex, larger, smaller, older, newer)
-        value: Condition value as string
-        rule: Rule dictionary for identifier resolution
-
-    Returns:
-        List[str]: List of validation errors (empty if valid)
-
-    Note:
-        This function validates individual condition values without checking
-        if the condition key itself is valid (that's handled elsewhere).
-    """
+    """Validate a condition value according to its key."""
     errors = []
     rule_id = _get_rule_identifier(rule_num, rule)
 
@@ -89,23 +59,7 @@ def _validate_condition(rule_num: int, key: str, value: str, rule: dict) -> list
 
 
 def _validate_action(rule_num: int, action: dict[str, Any], rule: dict) -> list[str]:
-    """
-    Validate action dictionary from a rule.
-
-    Args:
-        rule_num: Rule number for error reporting
-        action: Action dictionary with 'type' and optional 'target'
-        rule: Rule dictionary for identifier resolution
-
-    Returns:
-        List[str]: List of validation errors (empty if valid)
-
-    Examples:
-        Valid actions:
-        - {"type": "move", "target": "/path/to/dest"}
-        - {"type": "delete"}
-        - {"type": "compress", "target": "."}
-    """
+    """Validate an action dictionary from a rule."""
     errors = []
     rule_id = _get_rule_identifier(rule_num, rule)
     action_type = action.get("type")
@@ -137,40 +91,7 @@ def _validate_action(rule_num: int, action: dict[str, Any], rule: dict) -> list[
 
 
 def validate_rules_file(rules: list) -> list[str]:
-    """
-    Validate complete rules file structure and content.
-
-    Performs comprehensive validation of:
-    - File format (must be list)
-    - Rule structure (must be dictionaries)
-    - Condition keys (must be valid)
-    - Condition values (must be valid per type)
-    - Action structure (must be dictionaries)
-    - Action types (must be valid)
-    - Optional fields (name, description, case_sensitive, check_archive, is_directory)
-
-    Args:
-        rules: List of rule dictionaries to validate
-
-    Returns:
-        List[str]: List of validation errors (empty if all rules are valid)
-
-    Example of a valid rule:
-        {
-            "name": "Optional description",
-            "conditions": {
-                "larger": "100MB",
-                "older": "30d"
-            },
-            "action": {
-                "type": "move",
-                "target": "old_files/"
-            },
-            "case_sensitive": False,
-            "check_archive": True,
-            "is_directory": False
-        }
-    """
+    """Validate a rules file structure and content."""
     errors = []
 
     if not isinstance(rules, list):
@@ -188,7 +109,6 @@ def validate_rules_file(rules: list) -> list[str]:
             )
             continue
 
-        # Validate optional name field
         name = rule.get("name")
         if name is not None:
             if not isinstance(name, str):
@@ -202,7 +122,6 @@ def validate_rules_file(rules: list) -> list[str]:
                     f"Rule #{rule_num}: 'name' too long ({len(name)} chars, max 200)"
                 )
 
-        # Validate optional description field
         description = rule.get("description")
         if description is not None:
             if not isinstance(description, str):
@@ -214,7 +133,6 @@ def validate_rules_file(rules: list) -> list[str]:
                     f"Rule {rule_id}: 'description' too long ({len(description)} chars, max 1000)"
                 )
 
-        # Validate conditions
         conditions = rule.get("conditions", {})
         if not isinstance(conditions, dict):
             errors.append(
@@ -243,14 +161,6 @@ def validate_rules_file(rules: list) -> list[str]:
 
             errors.extend(_validate_condition(rule_num, key, value, rule))
 
-        # Validate case_sensitive
-        case_sensitive = rule.get("case_sensitive")
-        if case_sensitive is not None and not isinstance(case_sensitive, bool):
-            errors.append(
-                f"Rule {rule_id}: 'case_sensitive' must be boolean, got {type(case_sensitive).__name__}"
-            )
-
-        # Validate action
         action = rule.get("action")
         if not action:
             errors.append(f"Rule {rule_id}: Rule must contain 'action' field")
@@ -261,28 +171,17 @@ def validate_rules_file(rules: list) -> list[str]:
         else:
             errors.extend(_validate_action(rule_num, action, rule))
 
-        # Validate check_archive
-        check_archive = rule.get("check_archive")
-        if check_archive is not None and not isinstance(check_archive, bool):
-            errors.append(
-                f"Rule {rule_id}: 'check_archive' must be boolean, got {type(check_archive).__name__}"
-            )
-
-        # Validate is_directory
-        is_directory = rule.get("is_directory")
-        if is_directory is not None and not isinstance(is_directory, bool):
-            errors.append(
-                f"Rule {rule_id}: 'is_directory' must be boolean, got {type(is_directory).__name__}"
-            )
-
-        # Validate delete_unpacked_on_match
-        delete_unpacked_on_match = rule.get("delete_unpacked_on_match")
-        if delete_unpacked_on_match is not None and not isinstance(
-            delete_unpacked_on_match, bool
+        for field in (
+            "case_sensitive",
+            "check_archive",
+            "is_directory",
+            "delete_unpacked_on_match",
         ):
-            errors.append(
-                f"Rule {rule_id}: 'delete_unpacked_on_match' must be boolean, got {type(delete_unpacked_on_match).__name__}"
-            )
+            value = rule.get(field)
+            if value is not None and not isinstance(value, bool):
+                errors.append(
+                    f"Rule {rule_id}: '{field}' must be boolean, got {type(value).__name__}"
+                )
 
     if errors:
         logger.error("Rules validation failed with %d errors:", len(errors))

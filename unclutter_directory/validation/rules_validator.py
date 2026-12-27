@@ -4,46 +4,21 @@ from pathlib import Path
 import yaml
 
 from ..commons import get_logger
-from ..commons.validations import Rules, validate_rules_file
+from ..commons.aliases import Rules
+from ..commons.validations import validate_rules_file
 from ..config.organize_config import OrganizeConfig
 from .base import Validator
 
-# Usar el logger de commons
 logger = get_logger()
 
 
 class RulesFileValidator(Validator):
-    """
-    Validates rules file existence, format, and content.
-
-    This validator performs comprehensive validation of:
-    1. Rules file existence and accessibility
-    2. File format (YAML structure)
-    3. Rule structure compliance
-    4. Condition and action validity
-
-    Uses safe YAML loading to prevent code injection attacks.
-    """
+    """Validate rules file existence, format, and content."""
 
     def validate(self, config: OrganizeConfig) -> list[str]:
-        """
-        Validate rules file and its content.
-
-        Performs multi-step validation:
-        1. Resolves rules file path (auto-detects if not specified)
-        2. Checks file existence and permissions
-        3. Validates YAML parsing and structure
-        4. Validates individual rule content
-
-        Args:
-            config: Configuration to validate (rules_file path may be auto-detected/updated)
-
-        Returns:
-            List[str]: List of validation errors (empty if validation passes)
-        """
+        """Validate the configured rules file and return any errors."""
         errors = []
 
-        # Step 1: Resolve rules file path
         if not config.rules_file:
             default_rules = config.target_dir / ".unclutter_rules.yaml"
             if default_rules.exists():
@@ -54,7 +29,6 @@ class RulesFileValidator(Validator):
                 )
                 return errors
 
-        # Step 2: Validate file path and accessibility
         rules_path = Path(config.rules_file)
 
         if not rules_path.exists():
@@ -65,7 +39,6 @@ class RulesFileValidator(Validator):
             errors.append(f"Rules path is not a regular file: {config.rules_file}")
             return errors
 
-        # Check file size (prevent extremely large files causing memory issues)
         file_size = rules_path.stat().st_size
         if file_size > 10 * 1024 * 1024:  # 10MB limit
             errors.append(
@@ -77,19 +50,16 @@ class RulesFileValidator(Validator):
             errors.append("Rules file is empty")
             return errors
 
-        # Check file permissions (readable)
         if not os.access(rules_path, os.R_OK):
             errors.append(f"Rules file is not readable: {config.rules_file}")
             return errors
 
-        # Step 3: Load and validate content
         try:
             rules = self._load_rules(config.rules_file)
             if rules is None:
                 errors.append("Failed to load rules from file")
                 return errors
 
-            # Step 4: Validate rule structure and content
             validation_errors = validate_rules_file(rules)
             if validation_errors:
                 errors.extend(validation_errors)
@@ -106,18 +76,7 @@ class RulesFileValidator(Validator):
         return errors
 
     def _load_rules(self, rules_file: str) -> Rules | None:
-        """
-        Load rules from YAML file with comprehensive error handling.
-
-        Uses safe_load to prevent code injection attacks.
-        Validates basic structure after loading.
-
-        Args:
-            rules_file: Path to rules file
-
-        Returns:
-            Loaded rules as Rules type or None if loading failed
-        """
+        """Load rules from a UTF-8 YAML file."""
         try:
             with open(rules_file, encoding="utf-8") as f:
                 content = f.read()
@@ -148,16 +107,4 @@ class RulesFileValidator(Validator):
             return None
         except UnicodeDecodeError as e:
             logger.error(f"Encoding error reading rules file '{rules_file}': {e}")
-            return None
-        except FileNotFoundError:
-            logger.error(f"Rules file not found: {rules_file}")
-            return None
-        except IsADirectoryError:
-            logger.error(f"Path is a directory, not a file: {rules_file}")
-            return None
-        except PermissionError:
-            logger.error(f"Permission denied reading rules file: {rules_file}")
-            return None
-        except Exception as e:
-            logger.error(f"Unexpected error reading rules file '{rules_file}': {e}")
             return None

@@ -1,7 +1,6 @@
 import os
 import zipfile
 from datetime import datetime
-from pathlib import Path
 from unittest.mock import Mock, patch
 
 import pytest
@@ -15,7 +14,6 @@ from unclutter_directory.comparison.archive_directory_comparator import (
     ArchiveDirectoryComparator,
     ComparisonResult,
 )
-from unclutter_directory.comparison.directory_analyzer import DirectoryAnalyzer
 from unclutter_directory.config.delete_unpacked_config import DeleteUnpackedConfig
 from unclutter_directory.config.organize_config import OrganizeConfig
 from unclutter_directory.entities.compressed_archive import (
@@ -175,18 +173,6 @@ def test_strip_directory_prefix_handles_dot_slash(tmp_path):
 
     f_root = File(tmp_path, "./", 0, 0)
     assert comparator._strip_directory_prefix(f_root, "archive") is None
-
-
-def test_directory_analyzer_get_file_details_no_doubled_subdir(tmp_path):
-    sub = tmp_path / "sub"
-    sub.mkdir()
-    nested = sub / "item.txt"
-    nested.write_text("abc")
-
-    analyzer = DirectoryAnalyzer()
-    details = analyzer.get_file_details(tmp_path)
-    assert "sub/item.txt" in details
-    assert Path(details["sub/item.txt"]["path"]) == nested
 
 
 def test_zip_archive_duplicate_entries_and_missing_file(tmp_path):

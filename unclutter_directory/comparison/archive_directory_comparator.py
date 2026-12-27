@@ -2,7 +2,6 @@
 Archive Directory Comparator - Compares compressed files with their corresponding directories.
 """
 
-import hashlib
 import os
 import stat
 import unicodedata
@@ -10,9 +9,8 @@ from collections import Counter
 from pathlib import Path
 
 from ..commons import get_logger
-from ..entities.compressed_archive import get_archive_manager
+from ..entities.compressed_archive import _sha256_stream, get_archive_manager
 from ..entities.file import File
-from .directory_analyzer import DirectoryAnalyzer
 
 logger = get_logger()
 
@@ -48,14 +46,7 @@ class ArchiveDirectoryComparator:
     """
 
     def __init__(self, include_hidden: bool = False):
-        """
-        Initialize comparator instance
-
-        Args:
-            include_hidden: Whether to include hidden files in comparison
-        """
         self.include_hidden = include_hidden
-        self.directory_analyzer = DirectoryAnalyzer(include_hidden=include_hidden)
 
     def _normalize_unicode(self, text: str) -> str:
         """
@@ -143,7 +134,6 @@ class ArchiveDirectoryComparator:
         potential_duplicates = []
 
         try:
-            # Walk through all files in target directory
             for root, _dirs, files in os.walk(target_dir):
                 root_path = Path(root)
 
@@ -151,17 +141,13 @@ class ArchiveDirectoryComparator:
                     file_path = root_path / file_name
 
                     try:
-                        # Check if it's a supported archive file
                         archive_file = File.from_path(file_path)
                     except OSError as e:
                         logger.warning(f"Skipping unreadable file {file_path}: {e}")
                         continue
 
                     if get_archive_manager(archive_file):
-                        # Extract directory name (remove extension)
                         dir_name = self.get_expected_dir_name(file_path)
-
-                        # Check if corresponding directory exists
                         expected_dir_path = file_path.parent / dir_name
                         if expected_dir_path.exists() and expected_dir_path.is_dir():
                             potential_duplicates.append((file_path, expected_dir_path))
@@ -358,7 +344,6 @@ class ArchiveDirectoryComparator:
                             f"Hidden entry not in archive: {hidden_name}"
                         )
 
-            # Structures are identical if there are no differences
             identical = len(differences) == 0
 
             return ComparisonResult(
@@ -410,19 +395,9 @@ class ArchiveDirectoryComparator:
     def _compare_file_structures(
         self, archive_files: list[File], directory_files: list[File]
     ) -> list[str]:
-        """
-        Compare file structures from archive and directory.
-
-        Args:
-            archive_files: Files from archive (with directory prefix stripped)
-            directory_files: Files from directory
-
-        Returns:
-            List of differences found
-        """
+        """Compare archive and directory file structures."""
         differences = []
 
-        # Create normalized mappings for efficient lookup
         normalized_archive_files = {
             self._normalize_unicode(file.name): file for file in archive_files
         }
@@ -430,11 +405,9 @@ class ArchiveDirectoryComparator:
             self._normalize_unicode(file.name): file for file in directory_files
         }
 
-        # Create sets of normalized file paths for comparison
         archive_paths = set(normalized_archive_files.keys())
         directory_paths = set(normalized_directory_files.keys())
 
-        # Find files that are in archive but not in directory
         missing_in_directory = archive_paths - directory_paths
         if missing_in_directory:
             differences.extend(
@@ -444,20 +417,17 @@ class ArchiveDirectoryComparator:
                 ]
             )
 
-        # Find files that are in directory but not in archive
         extra_in_directory = directory_paths - archive_paths
         if extra_in_directory:
             differences.extend(
                 [f"Extra in directory: {path}" for path in sorted(extra_in_directory)]
             )
 
-        # Compare file sizes for common files
         common_files = archive_paths & directory_paths
         for normalized_path in common_files:
             archive_file = normalized_archive_files[normalized_path]
             directory_file = normalized_directory_files[normalized_path]
 
-            # Compare sizes
             if archive_file.size != directory_file.size:
                 differences.append(
                     f"Size mismatch for {normalized_path}: "
@@ -505,11 +475,8 @@ class ArchiveDirectoryComparator:
                         f"Content could not be verified: {archive_entry.name}"
                     )
                     continue
-                digest = hashlib.sha256()
                 with directory_file.open("rb") as stream:
-                    for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-                        digest.update(chunk)
-                directory_digest = digest.digest()
+                    directory_digest = _sha256_stream(stream)
             except OSError:
                 differences.append(f"Content could not be read: {archive_entry.name}")
                 continue

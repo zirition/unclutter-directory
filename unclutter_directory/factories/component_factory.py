@@ -76,9 +76,6 @@ class ComponentFactory:
             return AutomaticConfirmationHandler(always_confirm=config.always_delete)
         elif config.execution_mode == ExecutionMode.INTERACTIVE:
             return InteractiveConfirmationHandler()
-        else:
-            # This should not happen with proper enum usage
-            raise ValueError(f"Unknown execution mode: {config.execution_mode}")
 
     @staticmethod
     def _load_rules(rules_file: str) -> Rules | None:
