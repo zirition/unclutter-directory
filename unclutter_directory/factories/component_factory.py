@@ -81,7 +81,7 @@ class ComponentFactory:
             raise ValueError(f"Unknown execution mode: {config.execution_mode}")
 
     @staticmethod
-    def _load_rules(rules_file: str) -> Rules:
+    def _load_rules(rules_file: str) -> Rules | None:
         """
         Load rules from YAML file
 
@@ -104,6 +104,6 @@ class ComponentFactory:
         except yaml.YAMLError as e:
             logger.error(f"YAML error in rules file {rules_file}: {e}")
             return None
-        except Exception as e:
+        except (OSError, UnicodeDecodeError) as e:
             logger.error(f"Error loading rules file {rules_file}: {e}")
             return None

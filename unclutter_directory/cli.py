@@ -6,7 +6,7 @@ from click_supercharged import SuperchargedClickGroup
 
 from .commands.delete_unpacked_command import DeleteUnpackedCommand
 from .commands.organize_command import OrganizeCommand
-from .commons import get_logger
+from .commons import get_logger, setup_logging
 from .config.delete_unpacked_config import DeleteUnpackedConfig
 from .config.organize_config import OrganizeConfig
 from .validation.rules_validator import RulesFileValidator
@@ -84,6 +84,7 @@ def validate(rules_file: str) -> None:
 
     Checks for proper YAML format, valid rule structure, and logical consistency.
     """
+    setup_logging(quiet=False)
     try:
         # Create minimal config for validation
         config = OrganizeConfig(

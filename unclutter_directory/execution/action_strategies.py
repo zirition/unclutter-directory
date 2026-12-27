@@ -275,7 +275,11 @@ class CompressStrategy(ActionStrategy):
 
         # Validate target directory is accessible
         try:
-            target_path = Path(target) if Path(target).is_absolute() else Path(".")
+            target_path = (
+                Path(target)
+                if Path(target).is_absolute()
+                else file_path.parent / target
+            )
             if target_path.exists() and not target_path.is_dir():
                 self._logger.warning(f"Target is not a directory: {target_path}")
                 return False
@@ -322,8 +326,12 @@ class CompressStrategy(ActionStrategy):
             # Resolve filename conflicts
             target_path = self._resolve_conflict(target_path)
 
-            # Create ZIP archive
-            self._create_zip_archive(file_path, target_path)
+            # Create ZIP archive (clean up partial file on failure)
+            try:
+                self._create_zip_archive(file_path, target_path)
+            except Exception:
+                target_path.unlink(missing_ok=True)
+                raise
 
             # Remove original file/directory after successful compression
             if file_path.is_dir():
@@ -384,7 +392,12 @@ class CompressStrategy(ActionStrategy):
             zipf: ZIP file handle
             source_path: Directory to add to archive
         """
-        for file_path in source_path.rglob("*"):
+        entries = list(source_path.rglob("*"))
+        if not entries:
+            zipf.writestr(f"{source_path.name}/", "")
+            return
+
+        for file_path in entries:
             if file_path.is_file():
                 # Calculate relative path from parent directory for proper structure
                 arcname = file_path.relative_to(source_path.parent)

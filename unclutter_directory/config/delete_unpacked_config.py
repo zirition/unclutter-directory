@@ -31,8 +31,7 @@ class DeleteUnpackedConfig:
         # Validate target directory
         if not self.target_dir.exists():
             errors.append(f"Target directory does not exist: {self.target_dir}")
-
-        if not self.target_dir.is_dir():
+        elif not self.target_dir.is_dir():
             errors.append(f"Target path is not a directory: {self.target_dir}")
 
         # Validate conflicting flags

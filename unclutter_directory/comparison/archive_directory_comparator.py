@@ -150,8 +150,13 @@ class ArchiveDirectoryComparator:
                 for file_name in files:
                     file_path = root_path / file_name
 
-                    # Check if it's a supported archive file
-                    archive_file = File.from_path(file_path)
+                    try:
+                        # Check if it's a supported archive file
+                        archive_file = File.from_path(file_path)
+                    except OSError as e:
+                        logger.warning(f"Skipping unreadable file {file_path}: {e}")
+                        continue
+
                     if get_archive_manager(archive_file):
                         # Extract directory name (remove extension)
                         dir_name = self.get_expected_dir_name(file_path)
@@ -169,7 +174,9 @@ class ArchiveDirectoryComparator:
         )
         return potential_duplicates
 
-    def _strip_directory_prefix(self, file: File, expected_dir_name: str) -> File:
+    def _strip_directory_prefix(
+        self, file: File, expected_dir_name: str
+    ) -> File | None:
         """
         Strip the directory prefix from a file path if it matches the expected directory name.
 
@@ -178,9 +185,17 @@ class ArchiveDirectoryComparator:
             expected_dir_name: Expected directory name to strip
 
         Returns:
-            File with stripped prefix or original file if no prefix matches
+            File with stripped prefix, original file if no prefix matches, or None for root entries
         """
         normalized_name = self._normalize_unicode(file.name)
+        had_dot_prefix = False
+        while normalized_name.startswith("./"):
+            normalized_name = normalized_name[2:]
+            had_dot_prefix = True
+
+        if normalized_name in ("", "."):
+            return None
+
         expected_prefix = self._normalize_unicode(expected_dir_name) + "/"
 
         # Check if this is the root directory entry (should be filtered out)
@@ -192,6 +207,11 @@ class ArchiveDirectoryComparator:
             stripped_name = normalized_name[len(expected_prefix) :]
             return File(
                 path=file.path, name=stripped_name, date=file.date, size=file.size
+            )
+
+        if had_dot_prefix:
+            return File(
+                path=file.path, name=normalized_name, date=file.date, size=file.size
             )
 
         # No prefix to strip, return original file

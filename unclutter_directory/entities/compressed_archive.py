@@ -5,6 +5,7 @@ import lzma
 import struct
 import tarfile
 import zipfile
+import zlib
 from abc import ABC, abstractmethod
 from pathlib import Path
 
@@ -105,11 +106,11 @@ class ZipArchive(CompressedArchive):
                     return [
                         File(
                             file.path,
-                            name,
-                            zipf.getinfo(name).date_time,
-                            zipf.getinfo(name).file_size,
+                            info.filename,
+                            info.date_time,
+                            info.file_size,
                         )
-                        for name in zipf.namelist()
+                        for info in zipf.infolist()
                     ]
             except (TypeError, UnicodeDecodeError):
                 # Fallback for older Python versions or if metadata_encoding is not supported
@@ -118,13 +119,13 @@ class ZipArchive(CompressedArchive):
                     return [
                         File(
                             file.path,
-                            name,
-                            zipf.getinfo(name).date_time,
-                            zipf.getinfo(name).file_size,
+                            info.filename,
+                            info.date_time,
+                            info.file_size,
                         )
-                        for name in zipf.namelist()
+                        for info in zipf.infolist()
                     ]
-        except zipfile.BadZipFile:
+        except (zipfile.BadZipFile, OSError):
             logger.error(f"❌ Error reading zip file: {archive_path}")
             return []
 
@@ -158,13 +159,13 @@ class RarArchive(CompressedArchive):
                 return [
                     File(
                         file.path,
-                        name,
-                        rarf.getinfo(name).date_time,
-                        rarf.getinfo(name).file_size,
+                        info.filename,
+                        info.date_time,
+                        info.file_size,
                     )
-                    for name in rarf.namelist()
+                    for info in rarf.infolist()
                 ]
-        except rarfile.Error:
+        except (rarfile.Error, OSError):
             logger.error(f"❌ Error reading rar file: {archive_path}")
             return []
 
@@ -298,7 +299,7 @@ class GzipArchive(CompressedArchive):
             with gzip.open(archive_path, "rb") as stream:
                 digest = _sha256_stream(stream)
             return {member_name: digest}
-        except OSError:
+        except (OSError, EOFError, zlib.error):
             return None
 
     @staticmethod
@@ -312,56 +313,50 @@ class GzipArchive(CompressedArchive):
     def _read_header_name_and_mtime(
         archive_path: Path,
     ) -> tuple[str | None, int | None]:
-        try:
-            with archive_path.open("rb") as handle:
-                header = handle.read(10)
-                if len(header) < 10 or header[0:2] != b"\x1f\x8b":
-                    return None, None
-                flags = header[3]
-                mtime = struct.unpack("<I", header[4:8])[0] or None
+        with archive_path.open("rb") as handle:
+            header = handle.read(10)
+            if len(header) < 10 or header[0:2] != b"\x1f\x8b":
+                raise OSError(f"Not a valid gzip file: {archive_path}")
+            flags = header[3]
+            mtime = struct.unpack("<I", header[4:8])[0] or None
 
-                # Extra field
-                if flags & 0x04:
-                    extra_len_bytes = handle.read(2)
-                    if len(extra_len_bytes) < 2:
-                        return None, mtime
-                    extra_len = struct.unpack("<H", extra_len_bytes)[0]
-                    handle.seek(extra_len, 1)
+            # Extra field
+            if flags & 0x04:
+                extra_len_bytes = handle.read(2)
+                if len(extra_len_bytes) < 2:
+                    raise OSError(f"Truncated gzip extra field: {archive_path}")
+                extra_len = struct.unpack("<H", extra_len_bytes)[0]
+                handle.seek(extra_len, 1)
 
-                # Original filename
-                name = None
-                if flags & 0x08:
-                    name_bytes = bytearray()
-                    while True:
-                        chunk = handle.read(1)
-                        if not chunk:
-                            return None, mtime
-                        if chunk == b"\x00":
-                            break
-                        name_bytes.extend(chunk)
-                    try:
-                        name = name_bytes.decode("utf-8")
-                    except UnicodeDecodeError:
-                        name = name_bytes.decode("latin-1", errors="replace")
+            # Original filename
+            name = None
+            if flags & 0x08:
+                name_bytes = bytearray()
+                while True:
+                    chunk = handle.read(1)
+                    if not chunk:
+                        raise OSError(f"Truncated gzip filename field: {archive_path}")
+                    if chunk == b"\x00":
+                        break
+                    name_bytes.extend(chunk)
+                try:
+                    name = name_bytes.decode("utf-8")
+                except UnicodeDecodeError:
+                    name = name_bytes.decode("latin-1", errors="replace")
 
-                return Path(name).name if name else None, mtime
-        except OSError:
-            return None, None
+            return Path(name).name if name else None, mtime
 
     @staticmethod
     def _read_uncompressed_size(archive_path: Path) -> int:
-        try:
-            file_size = archive_path.stat().st_size
-            if file_size < 4:
-                return 0
-            with archive_path.open("rb") as handle:
-                handle.seek(-4, 2)
-                size_bytes = handle.read(4)
-            if len(size_bytes) < 4:
-                return 0
-            return struct.unpack("<I", size_bytes)[0]
-        except OSError:
-            return 0
+        file_size = archive_path.stat().st_size
+        if file_size < 18:
+            raise OSError(f"Truncated gzip file: {archive_path}")
+        with archive_path.open("rb") as handle:
+            handle.seek(-4, 2)
+            size_bytes = handle.read(4)
+        if len(size_bytes) < 4:
+            raise OSError(f"Truncated gzip trailer: {archive_path}")
+        return struct.unpack("<I", size_bytes)[0]
 
 
 class Bzip2Archive(CompressedArchive):
@@ -374,7 +369,7 @@ class Bzip2Archive(CompressedArchive):
             name = self._default_name(archive_path)
             size = self._read_uncompressed_size(archive_path)
             return [File(file.path, name, file.date, size)]
-        except OSError as e:
+        except (OSError, EOFError) as e:
             logger.error(f"❌ Error reading bzip2 file {archive_path}: {e}")
             return []
 
@@ -383,7 +378,7 @@ class Bzip2Archive(CompressedArchive):
             with bz2.open(file.path / file.name, "rb") as stream:
                 digest = _sha256_stream(stream)
             return {self._default_name(file.path / file.name): digest}
-        except OSError:
+        except (OSError, EOFError):
             return None
 
     @staticmethod
@@ -396,17 +391,14 @@ class Bzip2Archive(CompressedArchive):
 
     @staticmethod
     def _read_uncompressed_size(archive_path: Path) -> int:
-        try:
-            with bz2.BZ2File(archive_path, "rb") as handle:
-                size = 0
-                while True:
-                    chunk = handle.read(1024 * 1024)
-                    if not chunk:
-                        break
-                    size += len(chunk)
-                return size
-        except OSError:
-            return 0
+        with bz2.BZ2File(archive_path, "rb") as handle:
+            size = 0
+            while True:
+                chunk = handle.read(1024 * 1024)
+                if not chunk:
+                    break
+                size += len(chunk)
+            return size
 
 
 class XzArchive(CompressedArchive):
@@ -419,7 +411,7 @@ class XzArchive(CompressedArchive):
             name = self._default_name(archive_path)
             size = self._read_uncompressed_size(archive_path)
             return [File(file.path, name, file.date, size)]
-        except OSError as e:
+        except (OSError, lzma.LZMAError, EOFError) as e:
             logger.error(f"❌ Error reading xz file {archive_path}: {e}")
             return []
 
@@ -428,7 +420,7 @@ class XzArchive(CompressedArchive):
             with lzma.open(file.path / file.name, "rb") as stream:
                 digest = _sha256_stream(stream)
             return {self._default_name(file.path / file.name): digest}
-        except OSError:
+        except (OSError, lzma.LZMAError, EOFError):
             return None
 
     @staticmethod
@@ -440,17 +432,14 @@ class XzArchive(CompressedArchive):
 
     @staticmethod
     def _read_uncompressed_size(archive_path: Path) -> int:
-        try:
-            with lzma.open(archive_path, "rb") as handle:
-                size = 0
-                while True:
-                    chunk = handle.read(1024 * 1024)
-                    if not chunk:
-                        break
-                    size += len(chunk)
-                return size
-        except OSError:
-            return 0
+        with lzma.open(archive_path, "rb") as handle:
+            size = 0
+            while True:
+                chunk = handle.read(1024 * 1024)
+                if not chunk:
+                    break
+                size += len(chunk)
+            return size
 
 
 def _read_tar_digests(file: File, mode: str) -> dict[str, bytes] | None:

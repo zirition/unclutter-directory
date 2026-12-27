@@ -62,7 +62,7 @@ class DirectoryAnalyzer:
                         # Create File object for directory
                         dir_obj = File(
                             path=root_path.parent,  # Parent of the directory
-                            name=str(relative_root)
+                            name=relative_root.as_posix()
                             + "/",  # Directory name with trailing slash
                             date=int(stat.st_mtime),  # Modification time
                             size=0,  # Directories have size 0 in ZIP format
@@ -90,7 +90,7 @@ class DirectoryAnalyzer:
                         # Create File object
                         file_obj = File(
                             path=root_path,  # Parent directory
-                            name=str(relative_path),  # Relative path as filename
+                            name=relative_path.as_posix(),  # Relative path as filename
                             date=int(stat.st_mtime),  # Modification time
                             size=stat.st_size,  # File size
                         )
@@ -137,7 +137,7 @@ class DirectoryAnalyzer:
             details[file.name] = {
                 "size": file.size,
                 "date": file.date,
-                "path": str(file.path / file.name),
+                "path": str(directory_path / file.name),
             }
 
         return details

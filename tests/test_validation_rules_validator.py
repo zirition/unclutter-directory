@@ -90,6 +90,10 @@ def test_rules_file_empty(make_config, validator):
         Path(empty_file_path).unlink(missing_ok=True)
 
 
+@pytest.mark.skipif(
+    hasattr(os, "geteuid") and os.geteuid() == 0,
+    reason="Root can read files regardless of permissions",
+)
 def test_rules_file_not_readable(make_config, validator):
     # Create a temporary file with no read permissions
     with tempfile.NamedTemporaryFile(delete=False) as f:
@@ -130,36 +134,39 @@ def test_load_rules_empty_or_not_list(make_config, validator, target_dir):
     assert any("Failed to load rules" in e for e in errors)
 
 
-@patch("unclutter_directory.commons.validate_rules_file")
+@patch("unclutter_directory.validation.rules_validator.validate_rules_file")
 def test_rules_file_with_validation_errors(
     mock_validate_rules_file, make_config, validator, target_dir
 ):
     config = make_config(rules_file=None)
     default_file = target_dir / ".unclutter_rules.yaml"
-    # Add a condition with invalid size value
     default_file.write_text(
-        "- name: rule1\n  conditions:\n    larger: 100s\n  action:\n    type: move\n    target: /dest"
+        "- name: rule1\n  conditions:\n    larger: 10MB\n  action:\n    type: move\n    target: /dest"
     )
     config.rules_file = str(default_file)
     mock_validate_rules_file.return_value = ["Invalid size value"]
     errors = validator.validate(config)
+    mock_validate_rules_file.assert_called_once()
     assert any("Invalid size value" in e for e in errors)
 
 
-def test_exceptions_handling(make_config, validator):
-    config = make_config(rules_file="/some/path.yaml")
-    with patch("pathlib.Path.exists", side_effect=MemoryError):
-        with pytest.raises(MemoryError):
-            validator.validate(config)
-
-    with patch("pathlib.Path.exists", side_effect=PermissionError):
-        with pytest.raises(PermissionError):
-            validator.validate(config)
-
-    with patch("pathlib.Path.exists", side_effect=OSError("os error")):
-        with pytest.raises(OSError):
-            validator.validate(config)
-
-    with patch("pathlib.Path.exists", side_effect=ValueError("unexpected")):
-        with pytest.raises(ValueError):
-            validator.validate(config)
+@pytest.mark.parametrize(
+    "exc, expected_substring",
+    [
+        (MemoryError(), "too large to load into memory"),
+        (PermissionError("denied"), "Permission denied reading rules file"),
+        (OSError("disk error"), "OS error reading rules file"),
+        (ValueError("unexpected"), "Unexpected error validating rules file"),
+    ],
+)
+def test_exceptions_handling(
+    make_config, validator, target_dir, exc, expected_substring
+):
+    rules_file = target_dir / "rules.yaml"
+    rules_file.write_text(
+        "- name: rule1\n  conditions:\n    end: .tmp\n  action:\n    type: delete\n"
+    )
+    config = make_config(rules_file=str(rules_file))
+    with patch.object(validator, "_load_rules", side_effect=exc):
+        errors = validator.validate(config)
+    assert any(expected_substring in error for error in errors)
