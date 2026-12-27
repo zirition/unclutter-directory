@@ -109,10 +109,16 @@ class ActionExecutor:
             not isinstance(action_type, str)
             or action_type not in validations.VALID_ACTIONS
         ):
-            logger.warning(f"Invalid action type for file {file_path}")
+            message = f"Invalid action type for file {file_path}"
+            if raise_on_error:
+                raise ValueError(message)
+            logger.warning(message)
             return None
         if action_type in ["move", "compress"] and not target:
-            logger.warning(f"Missing target for {action_type} action on {file_path}")
+            message = f"Missing target for {action_type} action on {file_path}"
+            if raise_on_error:
+                raise ValueError(message)
+            logger.warning(message)
             return None
 
         # Create strategy instance

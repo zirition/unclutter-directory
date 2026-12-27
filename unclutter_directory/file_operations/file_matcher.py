@@ -24,7 +24,7 @@ class FileMatcher:
         """
         self.rules = rules
 
-    def match(self, file: File) -> dict:
+    def match(self, file: File) -> dict | None:
         """
         Match a file against the configured rules.
 
@@ -52,8 +52,8 @@ class FileMatcher:
             ):
                 return rule
 
-            # If the check_archive condition is set, check the contents of the archive it the rule apply
-            if rule.get("check_archive", {}) and archive_manager is not None:
+            # If the check_archive condition is set, check the contents of the archive if the rule applies
+            if rule.get("check_archive", False) and archive_manager is not None:
                 for archived_file in archive_manager.get_files(file):
                     if self._file_matches_conditions(
                         archived_file, rule.get("conditions", {}), case_sensitive

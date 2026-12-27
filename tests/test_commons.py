@@ -126,7 +126,6 @@ def test_validate_rules_valid(rule):
 
 
 invalid_rules_cases = [
-    ("not a list", None),
     ("not a dict", None),
     ({"conditions": "not a dict"}, None),
     ({"conditions": {"invalid": "value"}}, None),
@@ -161,6 +160,11 @@ def test_validate_rules_invalid(rule, expected_error):
     assert len(errors) > 0
     if expected_error:
         assert any(expected_error in error for error in errors)
+
+
+def test_validate_rules_non_list():
+    errors = validate_rules_file("not a list")
+    assert errors == ["Rules file must be a list of rule dictionaries"]
 
 
 @pytest.mark.parametrize(

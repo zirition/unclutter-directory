@@ -14,7 +14,11 @@ from unclutter_directory.execution.action_strategy_factory import ActionStrategy
 @pytest.fixture
 def factory():
     """Fixture para el ActionStrategyFactory"""
-    return ActionStrategyFactory()
+    original_strategies = ActionStrategyFactory._strategies.copy()
+    try:
+        yield ActionStrategyFactory()
+    finally:
+        ActionStrategyFactory._strategies = original_strategies
 
 
 def test_create_strategy_move(factory):

@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 
 import yaml
@@ -77,7 +78,7 @@ class RulesFileValidator(Validator):
             return errors
 
         # Check file permissions (readable)
-        if not rules_path.stat().st_mode & 0o400:  # Check read permission
+        if not os.access(rules_path, os.R_OK):
             errors.append(f"Rules file is not readable: {config.rules_file}")
             return errors
 

@@ -46,9 +46,11 @@ class File:
         while day < 1:
             month -= 1
             if month == 0:
+                if year <= 1970:
+                    year, month, day = 1970, 1, 1
+                    break
                 month = 12
                 year -= 1
-                year = max(1970, year)  # Ensure year doesn't go below safe range
             days_in_prev_month = calendar.monthrange(year, month)[1]
             day += days_in_prev_month
 
@@ -76,12 +78,18 @@ class File:
     def from_path(file_path: Path):
         if file_path.is_dir():
             total_size = 0
-            latest_mtime = 0
+            latest_mtime = None
             for child in file_path.rglob("*"):
                 if child.is_file():
-                    total_size += child.stat().st_size
-                    child_mtime = child.stat().st_mtime
-                    latest_mtime = max(latest_mtime, child_mtime)
+                    child_stat = child.stat()
+                    total_size += child_stat.st_size
+                    latest_mtime = (
+                        child_stat.st_mtime
+                        if latest_mtime is None
+                        else max(latest_mtime, child_stat.st_mtime)
+                    )
+            if latest_mtime is None:
+                latest_mtime = file_path.stat().st_mtime
             return File(
                 file_path.parent,
                 file_path.name,

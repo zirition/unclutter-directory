@@ -122,16 +122,15 @@ def _validate_action(rule_num: int, action: dict[str, Any], rule: dict) -> list[
         )
 
     target = action.get("target")
-    if target and not isinstance(target, str):
+    if target is not None and not isinstance(target, str):
         errors.append(
             f"Rule {rule_id}: Target must be a string, got {type(target).__name__}"
         )
 
-    # Validate target path safety (basic check)
+    # Validate target path safety (reject parent directory traversal segments)
     if target and isinstance(target, str):
-        if target.startswith("..") or any(
-            part in target.split("/") for part in ["../../../..", "...."]
-        ):
+        path_parts = re.split(r"[/\\]", target)
+        if any(part == ".." for part in path_parts):
             errors.append(f"Rule {rule_id}: Target path contains suspicious patterns")
 
     return errors

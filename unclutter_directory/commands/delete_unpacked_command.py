@@ -67,44 +67,46 @@ class DeleteUnpackedCommand:
                     result = self.comparator.compare_archive_and_directory(
                         archive_path, directory_path
                     )
-
-                    if result.identical:
-                        logger.info("✅ Structures are identical")
-
-                        # Ask user if should delete the directory using confirmation handler
-                        context_info = f"directory '{directory_path.name}' (identical to '{archive_path.name}')"
-                        prompt_template = "Delete duplicate directory '{context}'? [Y(es)/N(o)/A(ll)/Never]: "
-                        cache_key = str(directory_path.parent)
-
-                        if self.confirmation_handler.should_execute(
-                            context_info=context_info,
-                            prompt_template=prompt_template,
-                            cache_key=cache_key,
-                            action_type="delete",
-                        ):
-                            # Perform the deletion directly
-                            shutil.rmtree(directory_path)
-                            deleted_count += 1
-                        else:
-                            logger.info(
-                                f"⏭️  Skipping deletion of {directory_path.name}"
-                            )
-                    else:
-                        logger.info("❌ Structures differ:")
-                        for diff in result.differences[:5]:  # Show first 5 differences
-                            logger.info(f"   • {diff}")
-                        if len(result.differences) > 5:
-                            logger.info(
-                                f"   • ... and {len(result.differences) - 5} more differences"
-                            )
-
-                    all_results.append(result)
-
                 except Exception as e:
                     logger.error(
                         f"❌ Error comparing {archive_path.name} with {directory_path.name}: {e}"
                     )
                     continue
+
+                all_results.append(result)
+
+                if result.identical:
+                    logger.info("✅ Structures are identical")
+
+                    # Ask user if should delete the directory using confirmation handler
+                    context_info = f"directory '{directory_path.name}' (identical to '{archive_path.name}')"
+                    prompt_template = "Delete duplicate directory '{context}'? [Y(es)/N(o)/A(ll)/Never]: "
+                    cache_key = str(directory_path.parent)
+
+                    if self.confirmation_handler.should_execute(
+                        context_info=context_info,
+                        prompt_template=prompt_template,
+                        cache_key=cache_key,
+                        action_type="delete",
+                    ):
+                        try:
+                            # Perform the deletion directly
+                            shutil.rmtree(directory_path)
+                            deleted_count += 1
+                        except Exception as e:
+                            logger.error(
+                                f"❌ Error deleting {directory_path.name}: {e}"
+                            )
+                    else:
+                        logger.info(f"⏭️  Skipping deletion of {directory_path.name}")
+                else:
+                    logger.info("❌ Structures differ:")
+                    for diff in result.differences[:5]:  # Show first 5 differences
+                        logger.info(f"   • {diff}")
+                    if len(result.differences) > 5:
+                        logger.info(
+                            f"   • ... and {len(result.differences) - 5} more differences"
+                        )
 
             # Print summary
             self._print_summary(all_results, deleted_count, len(potential_pairs))

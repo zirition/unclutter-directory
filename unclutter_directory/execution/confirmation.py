@@ -107,8 +107,8 @@ class AutomaticConfirmationHandler(ConfirmationHandler):
         Returns:
             bool: True if action should proceed, False otherwise.
         """
-        # Non-delete actions always execute in automatic mode
-        if action_type != "delete":
+        # Non-delete actions always execute in automatic mode; None defaults to delete-like behavior
+        if action_type is not None and action_type != "delete":
             return True
 
         # For delete actions, use the configured preference
@@ -145,8 +145,8 @@ class InteractiveConfirmationHandler(ConfirmationHandler):
         Returns:
             bool: True if user confirms or action is non-delete, False otherwise.
         """
-        # Non-delete actions always execute without prompting
-        if action_type != "delete":
+        # Non-delete actions always execute without prompting; None defaults to delete-like behavior
+        if action_type is not None and action_type != "delete":
             return True
 
         # Check cache for previously stored responses
