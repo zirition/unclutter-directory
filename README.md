@@ -3,308 +3,30 @@
 [![Tests](https://github.com/zirition/unclutter-directory/workflows/Python%20package/badge.svg)](https://github.com/zirition/unclutter-directory/actions?query=workflow%3APython%20package)
 [![License](https://img.shields.io/badge/license-MIT-blue.svg)](https://opensource.org/licenses/MIT)
 
+# Unclutter Directory
 
-## Table of Contents 📑
+Use YAML rules to move, compress or delete files and whole folders. You can also
+find extracted folders that match their archives and remove redundant copies.
 
-- [Features ✨](#features-✨)
-- [Installation 📦](#installation-📦)
-- [Usage 🚀](#usage-🚀)
-- [Rules Format Specification ⚙️](#rules-format-specification-⚙️)
-- [Advanced Usage 🔧](#advanced-usage-🔧)
-- [Development 👩💻](#development-👩💻)
-- [Testing 🧪](#testing-🧪)
-- [License 📄](#license-📄)
-- [Support 💬](#support-💬)
+- [Sort files by name and size](#quick-start)
+- [Move inactive project folders](#move-inactive-project-folders)
+- [Write rules](#how-rules-work)
+- [Search inside archives](#search-inside-archives)
+- [Find unpacked copies](#find-unpacked-copies)
 
-# Unclutter Directory 🗂️
+## Quick start
 
-A powerful and flexible file organization tool that helps you effortlessly declutter your directories by automatically sorting files and folders according to your custom rules. Save time, stay organized, and keep your workspace neat with Unclutter Directory.
-
-A few reasons why Unclutter Directory stands out:
-
-- 🚀 Automate tedious file organization tasks effortlessly
-- 🔧 Highly customizable rules to fit any workflow
-- 🛡️ Safe operations with dry-run and interactive prompts
-- 📦 Supports compression and archive content searching
-- 🗑️ Intelligent duplicate detection and cleanup
-- 🧪 Actively maintained with comprehensive testing
-
-## Features ✨
-
-- **Multi-Action Support**
-  - 🚚 Move files and folders to specific locations with ease
-  - 🗑️ Delete obsolete files and folders safely
-  - 📦 Compress files and folders into ZIP archives effortlessly
-  - 🔍 Search inside ZIP, RAR, 7Z, GZ/BZ2/XZ (single-file), and TAR.GZ/TGZ/TAR.BZ2/TBZ/TAR.XZ/TXZ archives for matching files quickly
-
-- **Unpacked Detection**
-  - 🔍 Automatically remove uncompressed directories matching compressed files
-  - 🗂️ Compare file structures between archives and directories accurately
-  - 🗑️ Interactive prompts for safe removal of uncompressed directories
-
-- **Advanced Matching**
-  - Match by name patterns: starts with, ends with, contains, or regex
-  - Filter by file size: larger than or smaller than specified thresholds
-  - Filter by age: older than or newer than specified durations
-  - Apply rules specifically to directories using the `is_directory` flag
-  - Support for case-sensitive or insensitive matching
-
-- **Safety & Control**
-  - 🧪 Dry-run mode to simulate actions without changes
-  - 🔒 Interactive prompts to confirm deletions
-  - 📝 Comprehensive and detailed logging for audit trails
-
-## Installation 📦
+Install with Python 3.11 or later.
 
 ```bash
-pip install unclutter-directory
+python -m pip install unclutter-directory
 ```
 
-## Usage 🚀
-
-### Basic Command Structure
-
-```bash
-unclutter organize [OPTIONS] TARGET_DIR [RULES_FILE]
-unclutter validate [OPTIONS] RULES_FILE
-unclutter delete-unpacked [OPTIONS] TARGET_DIR
-```
-
-### Common Options
-
-| Option           | Description                             |
-|------------------|---------------------------------------|
-| --dry-run        | Simulate actions without making changes |
-| --quiet          | Suppress non-error messages             |
-| --include-hidden | Include hidden files and directories    |
-| --always-delete  | Skip confirmation prompts for deletions  |
-| --never-delete   | Disable all deletion actions             |
-
-**Delete-Unpacked Specific Options:**
-
-| Option           | Description                                   |
-|------------------|-----------------------------------------------|
-| --always-delete  | Remove uncompressed directories without confirmation |
-| --never-delete   | Only report matches, don't remove anything    |
-| --include-hidden | Include hidden files in structure comparison  |
-
-### Example Workflow
-
-1. Create a rules file (`cleanup_rules.yaml`):
-```yaml
-- name: "Cleanup Old Downloads"
-  conditions:
-    older: "30d"
-  action:
-    type: delete
-
-- name: "Organize Media Files"
-  is_directory: false
-  conditions:
-    regex: "\.(mp4|mov|avi)$"
-  action:
-    type: move
-    target: "media/"
-
-- name: "Archive Projects"
-  is_directory: true
-  conditions:
-    end: "_project"
-    newer: "7d"
-  action:
-    type: compress
-    target: "archives/"
-```
-
-2. Run organization in dry-run mode to preview changes:
-```bash
-unclutter organize ~/Downloads cleanup_rules.yaml --dry-run
-```
-
-3. Apply changes:
-```bash
-unclutter organize ~/Downloads cleanup_rules.yaml
-```
-
-### Delete Unpacked Command
-
-Remove uncompressed directories that have the same structure as compressed files:
-
-```bash
-# Find uncompressed directories in dry-run mode (default)
-unclutter delete-unpacked ~/Downloads
-
-# Always remove uncompressed directories without confirmation
-unclutter delete-unpacked ~/Downloads --always-delete
-
-# Never delete, only show what would be removed
-unclutter delete-unpacked ~/Downloads --never-delete
-
-# Include hidden files in comparison
-unclutter delete-unpacked ~/Downloads --include-hidden
-```
-
-**How it works:**
-- Scans for ZIP/RAR/7Z/GZ/BZ2/XZ/TAR.GZ/TGZ/TAR.BZ2/TBZ/TAR.XZ/TXZ files in the target directory
-- Looks for directories with the same name (without extension)
-- Compares file structures between archive and directory
-- Prompts for deletion if structures are identical
-- Safely handles large directories and archives
-
-## Rules Format Specification ⚙️
-
-The rules file must be a **YAML file** containing a **list of rule dictionaries**. Each rule defines matching criteria and actions to perform on files/directories.
-
-### File Structure
-
-The rules file must be valid YAML in this format:
+Save the following as `rules.yaml`. It moves PDFs smaller than 50 MB from
+`~/Downloads` to `~/Downloads/documents/` when you run the commands below.
 
 ```yaml
----
-# List of rules (at least one rule required)
-- name: "Rule Name"        # Optional: Descriptive name (1-200 chars)
-  description: "Optional longer description"  # Optional: Description (up to 1000 chars)
-
-  # REQUIRED: Matching conditions (at least one condition required)
-  conditions:
-    # Pattern matching (strings/regex)
-    start: "prefix_"        # Match files starting with pattern
-    end: ".ext"             # Match files ending with pattern
-    contain: "substring"    # Match files containing pattern
-    regex: "^pattern.*$"    # Match files using regex pattern
-
-    # Size conditions (value + unit)
-    larger: "100MB"         # Match files larger than size
-    smaller: "1GB"          # Match files smaller than size
-
-    # Time conditions (value + unit)
-    older: "30d"            # Match files older than time
-    newer: "2w"             # Match files newer than time
-
-  # REQUIRED: Action to perform
-  action:
-    type: "move|delete|compress"  # Action type
-    target: "path/"               # Required for move/compress actions
-
-  # OPTIONAL: Behavioral flags (boolean)
-  case_sensitive: false     # Case-sensitive pattern matching (default: false)
-  check_archive: false      # Search inside ZIP/RAR/7Z/GZ/BZ2/XZ/TAR.GZ/TGZ/TAR.BZ2/TBZ/TAR.XZ/TXZ archives
-  is_directory: false       # Apply rule only to directories (default: false)
-```
-
-### Rule Fields
-
-#### Required Fields
-- **`conditions`**: Dictionary of matching criteria (at least one condition required)
-- **`action`**: Dictionary specifying the action to perform
-
-#### Optional Fields
-- **`name`**: String (1-200 characters) - Rule identifier/description
-- **`description`**: String (up to 1000 characters) - Longer rule description
-- **`case_sensitive`**: Boolean - Whether pattern matching is case-sensitive (default: `false`)
-- **`check_archive`**: Boolean - Whether to search inside compressed archives (default: `false`)
-- **`is_directory`**: Boolean - Whether rule applies only to directories (default: `false`)
-
-### Condition Types
-
-#### Pattern Matching Conditions
-These conditions use string matching or regular expressions:
-
-| Condition | Type     | Description | Examples |
-|-----------|----------|-------------|----------|
-| `start`   | String   | Match files starting with pattern | `"temp_"`, `"report_"` |
-| `end`     | String   | Match files ending with pattern | `".pdf"`, `"_backup"` |
-| `contain` | String   | Match files containing pattern | `"draft"`, `"2019"` |
-| `regex`   | Pattern  | Match files using regex pattern | `"^201\d{2}.*\.pdf$"`, `"\w+\d{3}"` |
-
-#### Size Conditions
-Match files based on their size. Format: `<number><unit>` or just `<number>` (defaults to bytes).
-
-| Condition | Description | Unit Examples |
-|-----------|-------------|---------------|
-| `larger`  | Match files larger than size | `"500MB"`, `"1GB"`, `"1024KB"` |
-| `smaller` | Match files smaller than size | `"100MB"`, `"2GB"`, `"512"` (bytes) |
-
-**Supported Size Units:**
-- `B` - Bytes (default if no unit specified)
-- `KB` - Kilobytes (1024 bytes)
-- `MB` - Megabytes (1024² bytes)
-- `GB` - Gigabytes (1024³ bytes)
-
-#### Time Conditions
-Match files based on modification time. Format: `<number><unit>` or just `<number>` (defaults to seconds).
-
-| Condition | Description | Unit Examples |
-|-----------|-------------|---------------|
-| `older`   | Match files older than time | `"30d"`, `"2w"`, `"6h"` |
-| `newer`   | Match files newer than time | `"1d"`, `"4h"`, `"30m"` |
-
-**Supported Time Units:**
-- `s` - Seconds (default if no unit specified)
-- `m` - Minutes (60 seconds)
-- `h` - Hours (3600 seconds)
-- `d` - Days (86400 seconds)
-- `w` - Weeks (604800 seconds)
-
-### Action Types
-
-#### Available Actions
-
-| Action Type | Description | Requires `target` | Example |
-|------------|-------------|-------------------|---------|
-| `move`     | Move files/directories to target path | ✅ Yes | `{"type": "move", "target": "sorted/"}` |
-| `delete`   | Delete matching files/directories | ❌ No | `{"type": "delete"}` |
-| `compress` | Compress files/directories into ZIP | ✅ Yes | `{"type": "compress", "target": "archives/"}` |
-
-#### Action Field Format
-
-```yaml
-action:
-  type: "move|delete|compress"        # Required: Action type
-  target: "destination/path"          # Required for move/compress
-```
-
-**Note:** The `target` parameter:
-- Must be a string path
-- For `move`: destination directory (relative to working directory)
-- For `compress`: directory where compressed file will be created
-- Relative paths are supported (e.g., `"subdir/"`, `"../other_dir/"`)
-- Directory must exist (will not be auto-created)
-
-### Validation Rules
-
-The rules file is strictly validated. Common validation errors include:
-
-- **File Level:**
-  - Must be a YAML list (not a single rule object)
-  - Cannot be empty (at least one rule required)
-  - File must be readable and ≤10MB
-
-- **Rule Level:**
-  - Each rule must be a dictionary object
-  - Must contain `conditions` field with at least one valid condition
-  - Must contain valid `action` field
-  - Optional fields (`name`, `description`) must be strings within length limits
-  - Flags (`case_sensitive`, `check_archive`, `is_directory`) must be boolean
-
-- **Condition Level:**
-  - Condition keys must be from valid set: `start`, `end`, `contain`, `regex`, `larger`, `smaller`, `older`, `newer`
-  - Values cannot be empty/null
-  - Size values must follow `<number><unit>` format
-  - Time values must follow `<number><unit>` format
-  - Regex patterns must be valid regular expressions
-
-- **Action Level:**
-  - Must be a dictionary with required `type` field
-  - `type` must be one of: `move`, `delete`, `compress`
-  - `target` is required for `move` and `compress` actions
-  - `target` must be a non-empty string
-
-### Examples
-
-#### Basic File Rule
-```yaml
-- name: "Organize Office Documents"
+- name: Sort small PDFs
   conditions:
     end: ".pdf"
     smaller: "50MB"
@@ -313,87 +35,190 @@ The rules file is strictly validated. Common validation errors include:
     target: "documents/"
 ```
 
-#### Directory Compression Rule
+Check the rules and preview the matching items before changing anything.
+
+```bash
+unclutter-directory validate rules.yaml
+unclutter-directory organize ~/Downloads rules.yaml --dry-run
+```
+
+If the preview looks right, apply the rule.
+
+```bash
+unclutter-directory organize ~/Downloads rules.yaml
+```
+
+You can omit the rules argument if you save the file as
+`.unclutter_rules.yaml` in the directory being organized. You can also run
+`python -m unclutter_directory` in place of `unclutter-directory`.
+
+## Move inactive project folders
+
+Suppose you want to move a project only when **every file in it has gone at
+least 180 days without modification**. Save this as `inactive.yaml` and
+replace `/Volumes/Backup/Projects/` with your own absolute destination path.
+
 ```yaml
-- name: "Compress Old Projects"
+- name: Move inactive projects
   is_directory: true
   conditions:
-    older: "6M"
+    older: "180d"
+  action:
+    type: move
+    target: "/Volumes/Backup/Projects/"
+```
+
+Point the command at the **parent** of the projects you want to check.
+
+```bash
+unclutter-directory organize ~/Projects inactive.yaml --dry-run
+```
+
+| Contents of `~/Projects` | Result when applied |
+| --- | --- |
+| `Atlas/` contains only files last modified a year ago | Moves the entire folder to `/Volumes/Backup/Projects/Atlas/` |
+| `Beacon/` contains old files and `notes/todo.txt` edited yesterday | Leaves all of `Beacon/` in place |
+| `summary.txt` was last modified a year ago | Skips it because the rule selects directories |
+
+Remove `--dry-run` to move the selected folders.
+Keep the destination outside the scanned directory so it won't become a
+candidate on the next run. A move removes the source from its original location.
+
+### How directory age and size are calculated
+
+- **Age** uses the most recent file modification time anywhere in the folder,
+  including nested folders. If there are no files, the folder's own modification
+  time is used. Reading a file alone does not reset its age.
+- **Size** adds up the sizes of all files in the folder tree. Adding
+  `larger: "1GB"` alongside `older` selects only inactive folders over 1 GB.
+- **Scope** is one immediate child at a time. Nested files contribute to the
+  calculation, including hidden files, but do not get separate actions.
+
+Time filters use elapsed durations. Access times, fixed calendar dates and
+a shared storage budget such as “keep the newest 2.5 GB” are unsupported.
+
+## How rules work
+
+A rules file is a nonempty YAML list. Each rule needs at least one
+`conditions` entry and one `action`. Optional `name` and `description` fields
+can explain its purpose.
+
+1. `organize` considers the immediate children of the supplied directory.
+   Names starting with a dot are skipped unless you pass `--include-hidden`.
+2. Rules select files by default. Set `is_directory: true` to select folders
+   only. Name conditions then apply to the folder's own name.
+3. **All conditions in a rule must match. The first matching rule wins.**
+   Put specific rules before broader ones. Unmatched items stay in place.
+
+### Conditions
+
+| Key | Test | Example |
+| --- | --- | --- |
+| `start` | Name starts with | `start: "report_"` |
+| `end` | Name ends with | `end: ".pdf"` |
+| `contain` | Name contains | `contain: "draft"` |
+| `regex` | Regular expression matches from the start of the name | `regex: '^report_\d+\.pdf$'` |
+| `larger` | Size is strictly greater than | `larger: "100MB"` |
+| `smaller` | Size is strictly less than | `smaller: "2GB"` |
+| `older` | Age is at least the duration | `older: "30d"` |
+| `newer` | Age is at most the duration | `newer: "2w"` |
+
+Name matching ignores case by default. Set `case_sensitive: true` on a rule
+to preserve case. Use single quotes around YAML regexes to preserve backslashes.
+
+- Size units are `B`, `KB`, `MB` and `GB` in multiples of 1024. The default is bytes.
+- Time units are `s`, `m`, `h`, `d` and `w`. The default is seconds.
+  **Both `m` and `M` mean minutes.** Use `180d` for roughly six months.
+
+### Actions and destinations
+
+| `action.type` | Effect | `action.target` |
+| --- | --- | --- |
+| `move` | Relocates the selected item with its contents | Required |
+| `compress` | Creates a ZIP and removes the original after successful compression | Required |
+| `delete` | Permanently removes the file or entire directory tree | Omit |
+
+Relative targets resolve from the directory passed to `organize`. Use an
+absolute path for destinations outside it because validation rejects `..`. Missing
+destination directories are created automatically. If a destination name
+already exists, the tool adds a suffix such as `_1`.
+
+For example, this rule replaces large, inactive project folders with ZIP files.
+
+```yaml
+- name: Compress old projects
+  is_directory: true
+  conditions:
+    older: "180d"
     larger: "100MB"
   action:
     type: compress
-    target: "archives/"
+    target: "/Volumes/Backup/ProjectArchives/"
 ```
 
-#### Archive Search Rule
-```yaml
-- name: "Find Confidential Documents"
-  check_archive: true
-  case_sensitive: true
-  conditions:
-    regex: "confidential.*\.docx$"
-  action:
-    type: move
-    target: "classified/"
-```
+### Preview and deletion controls
 
-#### Multiple Conditions Rule
-```yaml
-- name: "Cleanup Old Downloads"
-  conditions:
-    start: "temp_"
-    end: ".tmp"
-    older: "7d"
-    larger: "10MB"
-  action:
-    type: delete
-```
+**Use `organize --dry-run` to preview all actions.** By default, moves and
+compression run without prompting. Deletion prompts default to yes on Enter.
 
-## Advanced Usage 🔧
+| Option | Effect |
+| --- | --- |
+| `--dry-run`, `-n` | Preview only, available with `organize` |
+| `--never-delete` | Skip deletion requests. Moves and compression still remove originals from their source paths. |
+| `--always-delete` | Approve deletions without asking |
+| `--include-hidden` | Include hidden entries |
+| `--quiet`, `-q` | Suppress non-error messages |
 
-## New Option: Automatic Deletion of Unpacked Directories
+Choose at most one of `--never-delete` and `--always-delete`.
 
-The boolean option `delete_unpacked_on_match` (default `false`) allows automatic deletion of an identical unpacked directory after a successful action (e.g., `move`) on a compressed file.
+## Search inside archives
 
-**Example in rules.yaml:**
+With `check_archive: true`, a file rule checks the archive itself first, then
+its entries if needed. A matching entry triggers the action on the **whole
+archive**. For example, this moves a ZIP containing `reports/invoice.pdf`.
+It also matches standalone PDFs.
 
 ```yaml
-- name: 'Move ZIP and clean'
-  conditions:
-    end: '.zip'
-  action:
-    type: 'move'
-    target: 'Files/'
-    delete_unpacked_on_match: true
-```
-
-**Note:** This option respects flags such as `--dry-run` (simulates deletion) and `--always-delete` (skips confirmation prompts for deletion).
-
-### Archive Handling
-
-Search inside compressed files (ZIP/RAR/7Z/GZ/BZ2/XZ/TAR.GZ/TGZ/TAR.BZ2/TBZ/TAR.XZ/TXZ):
-
-```yaml
-- name: "Find Secret Documents"
+- name: Collect PDFs and archives containing PDFs
   check_archive: true
   conditions:
-    regex: "top_secret.*\.docx$"
+    end: ".pdf"
   action:
     type: move
-    target: "classified/"
+    target: "documents/"
 ```
 
-### Directory Compression
+Supported formats include ZIP, RAR, 7Z, GZ, BZ2, XZ and compressed TAR
+archives (TAR.GZ/TGZ, TAR.BZ2/TBZ, TAR.XZ/TXZ).
+
+## Find unpacked copies
+
+`delete-unpacked` compares archives with corresponding extracted directories,
+such as `release.zip` and `release/`. It requires no YAML file. Start with
+`--never-delete` to report matches without removing anything.
+
+```bash
+unclutter-directory delete-unpacked ~/Downloads --never-delete
+```
+
+Omit the flag for interactive confirmation before removing matching extracted
+directories. The archive stays in place. Use `--include-hidden` to include
+hidden entries in the comparison.
+
+To check for a matching extracted directory after moving an archive, set
+`delete_unpacked_on_match` on the rule at the same level as `conditions`.
+The usual deletion controls apply.
 
 ```yaml
-- name: "Archive Old Projects"
-  is_directory: true
+- name: Move ZIP files and check for unpacked copies
+  delete_unpacked_on_match: true
   conditions:
-    older: "6M"
+    end: ".zip"
   action:
-    type: compress
-    target: "project_archives/"
+    type: move
+    target: "Archives/"
 ```
+
 ## Development 👩💻
 
 ### Project Setup
@@ -430,6 +255,6 @@ To contribute:
 
 ## Support 💬
 
-Have questions, found a bug, or want to request a feature? 
+Have questions, found a bug, or want to request a feature?
 
 - 🐞 Open an issue on GitHub: [https://github.com/zirition/unclutter-directory/issues](https://github.com/zirition/unclutter-directory/issues)
