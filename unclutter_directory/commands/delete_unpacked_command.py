@@ -25,7 +25,7 @@ class DeleteUnpackedCommand:
             ComponentFactory.create_confirmation_handler(config)
         )
 
-    def execute(self) -> None:
+    def execute(self) -> int:
         """
         Execute the check duplicates operation.
         Finds archive-directory pairs and compares them, potentially deleting duplicates.
@@ -42,7 +42,7 @@ class DeleteUnpackedCommand:
 
             if not potential_pairs:
                 logger.info("✅ No potential archive-directory duplicates found")
-                return
+                return 0
 
             logger.info(
                 f"📦 Found {len(potential_pairs)} potential duplicates to check"
@@ -50,6 +50,7 @@ class DeleteUnpackedCommand:
 
             all_results = []
             deleted_count = 0
+            had_errors = False
 
             for archive_path, directory_path in potential_pairs:
                 logger.info(f"Comparing: {archive_path.name} ↔ {directory_path.name}")
@@ -59,6 +60,7 @@ class DeleteUnpackedCommand:
                         archive_path, directory_path
                     )
                 except Exception as e:
+                    had_errors = True
                     logger.error(
                         f"❌ Error comparing {archive_path.name} with {directory_path.name}: {e}"
                     )
@@ -87,6 +89,7 @@ class DeleteUnpackedCommand:
                             shutil.rmtree(directory_path)
                             deleted_count += 1
                         except Exception as e:
+                            had_errors = True
                             logger.error(
                                 f"❌ Error deleting {directory_path.name}: {e}"
                             )
@@ -102,9 +105,11 @@ class DeleteUnpackedCommand:
                         )
 
             self._print_summary(all_results, deleted_count, len(potential_pairs))
+            return 1 if had_errors else 0
 
         except KeyboardInterrupt:
             logger.info("\n⏹️  Operation cancelled by user")
+            return 130
 
     def _print_summary(
         self, results: list[ComparisonResult], deleted_count: int, total_pairs: int

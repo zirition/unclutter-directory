@@ -173,7 +173,18 @@ compression run without prompting. Deletion prompts default to yes on Enter.
 | `--include-hidden` | Include hidden entries |
 | `--quiet`, `-q` | Suppress non-error messages |
 
-Choose at most one of `--never-delete` and `--always-delete`.
+Choose at most one of `--never-delete` and `--always-delete`. The preview
+respects `--never-delete` and skips files that compression would leave alone
+(`.zip`, `.rar`, `.7z`, `.tar`, `.gz` and `.bz2`). It does not attempt writes
+or guarantee that the destination will be writable.
+
+### Exit status
+
+`organize` and `delete-unpacked` continue after individual action failures.
+They return `1` if any action failed, including cleanup after a successful
+move, and `130` on keyboard interruption. A completed run with only successful
+actions or intentional skips returns `0`. A directory that differs from its
+archive is a skip.
 
 ## Search inside archives
 

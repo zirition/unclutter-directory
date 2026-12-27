@@ -236,3 +236,20 @@ def test_compare_summary(comparator_and_root):
     assert summary["identical"] == 1
     assert summary["different"] == 1
     assert summary["identical_percentage"] == 50.0
+
+
+@pytest.mark.parametrize("prefix", ["", "project/"])
+def test_nested_empty_directory_implies_missing_parents(tmp_path, prefix):
+    directory = tmp_path / "project"
+    (directory / "a/b/c").mkdir(parents=True)
+    archive = tmp_path / "project.zip"
+    with zipfile.ZipFile(archive, "w") as zf:
+        zf.writestr(prefix + "a/", "")
+        zf.writestr(prefix + "a/b/c/", "")
+    comparator = ArchiveDirectoryComparator()
+    result = comparator.compare_archive_and_directory(archive, directory)
+    assert result.identical, result.differences
+    (directory / "a/b/extra").mkdir()
+    result = comparator.compare_archive_and_directory(archive, directory)
+    assert not result.identical
+    assert "Extra in directory: a/b/extra/" in result.differences

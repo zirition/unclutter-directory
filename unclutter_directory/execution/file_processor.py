@@ -6,6 +6,7 @@ from ..entities.file import File
 from ..execution.confirmation import ConfirmationHandler
 from ..file_operations.file_matcher import FileMatcher
 from .action_executor import ActionExecutor
+from .action_strategies import CompressStrategy
 from .unpacked_directory_cleaner import UnpackedDirectoryCleaner
 
 logger = get_logger()
@@ -27,6 +28,9 @@ class FileProcessor:
 
     def process_file(self, file_path: Path, target_dir: Path) -> bool:
         """Process a single file according to matching rules."""
+        # A previous archive in this batch may have removed its unpacked copy.
+        if file_path in self._cleaner.deleted_directories:
+            return False
         file_obj = File.from_path(file_path)
 
         rule = self.matcher.match(file_obj)
@@ -35,6 +39,13 @@ class FileProcessor:
 
         action = rule.get("action", {})
         action_type = action.get("type")
+
+        if self.config.dry_run:
+            if action_type == "delete" and self.config.never_delete:
+                return False
+            if action_type == "compress" and CompressStrategy.should_skip(file_path):
+                logger.info(f"Skipping compression for archive file: {file_path}")
+                return False
 
         context_info = str(file_path)
         cache_key = str(id(rule))
